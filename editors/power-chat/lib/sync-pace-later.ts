@@ -1,4 +1,5 @@
 import { onPhone } from "./on-phone.js";
+import { whenIdle } from "./when-idle.js";
 
 /**
  * All that loads with every page of Connect for the slower asking: a line
@@ -17,7 +18,5 @@ export function paceSyncLater(): void {
     void import("./sync-pace-run.js")
       .then(({ runSyncPace }) => runSyncPace())
       .catch(() => undefined);
-  if ("requestIdleCallback" in window)
-    window.requestIdleCallback(start, { timeout: 10_000 });
-  else setTimeout(start, 3_000);
+  whenIdle(start);
 }

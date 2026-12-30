@@ -46,4 +46,7 @@ it("loads nothing that draws the chat with the module", () => {
   expect(files).toContain("lib/sync-pace-later.ts");
   expect(files).not.toContain("lib/sync-pace-run.ts");
   expect(files).not.toContain("lib/sync-pace.ts");
+  // So does what keeps the documents on the Switchboard.
+  expect(files).toContain("lib/from-server-later.ts");
+  expect(files).not.toContain("lib/from-server.ts");
 });

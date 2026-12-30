@@ -23,6 +23,8 @@ import {
   WORKFLOW_NAME,
   workflowSteps,
 } from "./meeting-workflow.js";
+import { arrives } from "./open-source.js";
+import { nodesOf, servedDrive } from "./served-drive.js";
 
 /** The drive that opens in Workflow Studio, once Connect has it. */
 export function useWorkflowsDrive(): string | null {
@@ -71,7 +73,17 @@ export async function setUpWorkflow(
   driveId: string,
   known: string | null,
 ): Promise<string> {
-  if (known) {
+  // The Switchboard may give out one whose drive is not in this Connect: that
+  // one can be read here, and not changed.
+  const isHere =
+    !!known &&
+    (getPHStore()?.drives?.some((drive) =>
+      nodesOf(drive).some(({ id }) => id === known),
+    ) ||
+      // It may be newer than the list of a drive that stays there.
+      (!!servedDrive(driveId) &&
+        (await arrives({ driveId, documentId: known, kind: null }))));
+  if (known && isHere) {
     const there = await getFullReactorClient()
       ?.read.get(known)
       .catch(() => undefined);

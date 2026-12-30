@@ -5,12 +5,15 @@
 import type { EditorModule } from "document-model";
 
 import { watchForBan } from "./lib/banned-note.js";
+import { serveFromServerLater } from "./lib/from-server-later.js";
 import { lazyWhenOpened } from "./lib/lazy-app.js";
 import { paceSyncLater } from "./lib/sync-pace-later.js";
 import { useChatDriveBadge } from "./lib/unread.js";
 
 // Outside every component: Connect shows none of ours for a closed drive.
 watchForBan();
+// The documents of a chat stay on the Switchboard: no copies in the browser.
+serveFromServerLater();
 // Connect asks every drive for news every two seconds: on a phone slower for those nobody looks at.
 paceSyncLater();
 

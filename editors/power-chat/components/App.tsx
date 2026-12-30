@@ -37,7 +37,7 @@ export function PowerChatApp() {
   const signedInId = session.address;
   usePushSignOut();
   const [drive, dispatchDrive] = useSelectedDriveSafe();
-  const { id, state, hasDoc, setCreated, refresh, loaded } =
+  const { id, state, hasDoc, live, setCreated, refresh, loaded, problem } =
     useDriveServer(api);
   const refreshHere = useCallback(() => {
     if (id) void refresh(id);
@@ -66,10 +66,6 @@ export function PowerChatApp() {
   const ensured = useRef(new Set<string>());
   const driveId = drive?.header.id;
   const driveName = drive ? getDriveName(drive) : "this drive";
-
-  useEffect(() => {
-    if (id) void refresh(id);
-  }, [id, refresh]);
 
   // Give the drive the Power Chat tile, signed by the person opening it, once
   // a session. Someone who can't change the drive is refused quietly.
@@ -103,7 +99,7 @@ export function PowerChatApp() {
       .then((serverId) => {
         ensured.current.add(driveId);
         if (!hasDoc) setCreated(serverId);
-        return refresh(serverId);
+        return live ? undefined : refresh(serverId);
       })
       .catch((e: Error) => {
         if (isBanned(e)) {
@@ -129,6 +125,7 @@ export function PowerChatApp() {
     driveId,
     loaded,
     hasDoc,
+    live,
     id,
     refresh,
     setCreated,
@@ -182,19 +179,22 @@ export function PowerChatApp() {
   }
 
   if (!id || !state) {
+    // Of a server that the drive has, only why it stays closed matters.
+    const trouble = id ? problem : setupError;
     return (
       <Shell>
         <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-[var(--pc-chat)] p-8 text-center">
           <PowerChatMark size={56} />
-          {setupError ? (
+          {trouble ? (
             <>
               <p className="max-w-md text-[15px] text-[var(--pc-text-2)]">
-                Chat couldn't be set up for {driveName}: {setupError}
+                Chat couldn't be set up for {driveName}: {trouble}
               </p>
               <PrimaryButton
                 onClick={() => {
                   setSetupError(null);
                   setAttempt((n) => n + 1);
+                  if (id) void refresh(id);
                 }}
               >
                 Try again

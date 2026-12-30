@@ -4,6 +4,8 @@
  * drive yet: Connect can add one by its address. The Switchboard decides
  * whether they may read it, and Connect says so where they may not. A drive
  * arrives before its documents do, and Connect fails on one that isn't there.
+ * From a drive whose documents stay on the Switchboard none ever arrives: what
+ * its own list names can be opened.
  */
 import {
   addRemoteDrive,
@@ -21,6 +23,7 @@ import {
 } from "@powerhousedao/reactor-browser";
 import type { RouterHistory } from "@tanstack/react-router";
 import { createContext } from "react";
+import { ChatApi } from "./api.js";
 import {
   addressOf,
   type Facts,
@@ -29,6 +32,7 @@ import {
   placeOf,
 } from "./app-places.js";
 import type { Source } from "./citations.js";
+import { nodeIn, servedDrive } from "./served-drive.js";
 import { pullDrive } from "./sync-pull.js";
 
 /** How the sources of an answer are followed, inside an open chat. */
@@ -102,24 +106,59 @@ const placeWith = (
 export const placeNow = (source: Source): Place | null =>
   placeWith(source, null);
 
-/** Where a source is shown. */
-export async function placeFound(source: Source): Promise<Place> {
-  const known = placeNow(source);
+type State = Facts["state"];
+type Answer = Awaited<ReturnType<ChatApi["documentState"]>>;
+
+/**
+ * A link is looked up when the pointer comes near, when it gets the focus and
+ * when it is clicked. That is one question.
+ */
+const KEPT_MS = 10_000;
+const asked = new Map<string, Promise<Answer>>();
+function askThere(graphqlBase: string, documentId: string): Promise<Answer> {
+  const key = `${graphqlBase} ${documentId}`;
+  const known = asked.get(key);
   if (known) return known;
-  const { driveId, documentId } = source;
+  const answer = new ChatApi(graphqlBase)
+    .documentState(documentId)
+    .catch(() => null)
+    .then((found) => {
+      if (!found) asked.delete(key);
+      return found;
+    });
+  asked.set(key, answer);
+  setTimeout(() => asked.delete(key), KEPT_MS);
+  return answer;
+}
+
+/** What only the document and its drive say, as far as it can be had. */
+async function factsOf({ driveId, documentId }: Source): Promise<Facts> {
+  const served = servedDrive(driveId);
+  if (served) {
+    const found = await askThere(served.graphqlBase, documentId);
+    return {
+      kind: found?.kind ?? null,
+      folder: nodeIn(driveId, documentId)?.parentFolder ?? null,
+      state: (found?.global ?? {}) as State,
+    };
+  }
   const [document, node] = await Promise.all([
     getPHStore()
       ?.reactorClient?.get(documentId)
       .catch(() => null),
     getDriveNode(driveId, documentId).catch(() => null),
   ]);
-  const { global } = (document?.state ?? {}) as { global?: Facts["state"] };
-  const facts = {
+  const { global } = (document?.state ?? {}) as { global?: State };
+  return {
     kind: document?.header.documentType ?? null,
     folder: node?.parentFolder ?? null,
     state: global ?? {},
   };
-  return placeWith(source, facts) ?? {};
+}
+
+/** Where a source is shown. */
+export async function placeFound(source: Source): Promise<Place> {
+  return placeNow(source) ?? placeWith(source, await factsOf(source)) ?? {};
 }
 
 /** Opens a place in a drive. Connect's own way there knows no `#`. */
@@ -140,24 +179,65 @@ const NEW_DRIVE_MS = 30_000;
 const KNOWN_DRIVE_MS = 5_000;
 const TELL_AFTER_MS = 500;
 
-/** Whether this Connect has a document, once it has or can't wait longer. */
-async function arrives(documentId: string, timeoutMs: number) {
+/** How often the list of a drive is looked at, in the page. */
+const LOOK_MS = 250;
+
+/**
+ * Whether the list of a drive that stays on the Switchboard names a document.
+ * It never answers for any other drive.
+ */
+function isListed(
+  { driveId, documentId }: Source,
+  signal: AbortSignal,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let pulled = false;
+    const look = () => {
+      // A drive that was only just added becomes one of these a moment later.
+      const served = servedDrive(driveId);
+      if (!served) return;
+      if (documentId === driveId || nodeIn(driveId, documentId)) resolve(true);
+      else if (!pulled) {
+        // It may be newer than the list.
+        pulled = true;
+        served.pull();
+        setTimeout(() => resolve(false), KNOWN_DRIVE_MS);
+      }
+    };
+    const timer = setInterval(look, LOOK_MS);
+    signal.onabort = () => clearInterval(timer);
+    look();
+  });
+}
+
+/** Whether a document can be opened, once it can or that takes too long. */
+export async function arrives(
+  source: Source,
+  timeoutMs = KNOWN_DRIVE_MS,
+): Promise<boolean> {
   const client = getFullReactorClient();
   if (!client) return true;
-  return waitForDocumentReady(client.read, documentId, { timeoutMs }).then(
-    () => true,
-    () => false,
-  );
+  const over = new AbortController();
+  const answers = [isListed(source, over.signal)];
+  if (!servedDrive(source.driveId))
+    answers.push(
+      waitForDocumentReady(client.read, source.documentId, { timeoutMs }).then(
+        () => true,
+        () => false,
+      ),
+    );
+  return Promise.race(answers).finally(() => over.abort());
 }
 
 /** Null once this Connect has the document; else what to say about it. */
 export async function bringSource(
-  { driveId, documentId, at }: Source,
+  source: Source,
   url: string,
   app: string,
   /** It takes a moment: whoever waits is told. */
   onWait: (text: string) => void,
 ): Promise<{ problem: string | null } | null> {
+  const { driveId, at } = source;
   if (isHere(driveId)) {
     if (at) return null;
     const slow = setTimeout(
@@ -165,8 +245,8 @@ export async function bringSource(
       TELL_AFTER_MS,
     );
     // A drive that isn't open is asked for news only now and then.
-    pullDrive(driveId);
-    await arrives(documentId, KNOWN_DRIVE_MS);
+    if (!servedDrive(driveId)) pullDrive(driveId);
+    await arrives(source, KNOWN_DRIVE_MS);
     clearTimeout(slow);
     return null;
   }
@@ -181,9 +261,11 @@ export async function bringSource(
       problem: `${app} isn't in your Connect, and it couldn't be added now. Try again in a moment.`,
     };
   }
-  if (!at && !(await arrives(documentId, NEW_DRIVE_MS)))
+  if (!at && !(await arrives(source, NEW_DRIVE_MS)))
     return {
-      problem: `${app} is in your Connect now, but this document is still on its way. Try again in a moment.`,
+      problem: servedDrive(driveId)
+        ? `${app} is in your Connect now, but this document isn't in it. It may have been deleted.`
+        : `${app} is in your Connect now, but this document is still on its way. Try again in a moment.`,
     };
   // Until Connect knows its name, it corrects the address, and drops what is
   // after the `#`.

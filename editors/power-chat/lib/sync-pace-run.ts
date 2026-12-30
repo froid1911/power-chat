@@ -9,11 +9,14 @@
  * - every drive while an app is open that shows documents of several drives
  *   as Connect holds them (Atelier, and Billing, whose private drafts may lie
  *   in a drive of the reader's own Switchboard): there nothing changes.
+ * Never one whose documents stay on the Switchboard: only its list of files
+ * comes this way, and `from-server.ts` hears of changes itself.
  *
  * An app that knows of news can ask for it at once:
  * `window.dispatchEvent(new CustomEvent("workos:sync-pull", { detail: { driveId } }))`.
  */
 import { getPHStore, subscribeToPHValue } from "@powerhousedao/reactor-browser";
+import { servedDrive } from "./served-drive.js";
 import { createSyncPace, type PacedSync, type Scene } from "./sync-pace.js";
 import { PULL_EVENT } from "./sync-pull.js";
 
@@ -46,8 +49,9 @@ export function sceneOf(store: Store | undefined, hidden: boolean): Scene {
   return {
     hidden,
     inUse: (driveId) =>
-      EVERY_DRIVE.has(editor) ||
-      (driveId === open && !OWN_STREAM.has(editor) && !asksItself(driveId)),
+      !servedDrive(driveId, store) &&
+      (EVERY_DRIVE.has(editor) ||
+        (driveId === open && !OWN_STREAM.has(editor) && !asksItself(driveId))),
   };
 }
 
