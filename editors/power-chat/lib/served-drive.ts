@@ -1,8 +1,9 @@
 /**
  * Drives whose documents stay on their Switchboard. The shared part
- * (`from-server.ts`, in this package or in another app's) has narrowed their
- * sync to the drive document: Connect's own client knows no other document of
- * them, or only an old copy from before.
+ * (`from-server.ts`, in the package of their app) has narrowed their sync to
+ * the drive document: Connect's own client knows no other document of them,
+ * or only an old copy from before. A chat's own drive isn't one of them: its
+ * one small document is synced, and the messages never were.
  */
 import { getPHStore } from "@powerhousedao/reactor-browser";
 
