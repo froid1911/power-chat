@@ -202,6 +202,36 @@ describe("what goes on to the AI", () => {
     });
   });
 
+  it("keeps a call beside its result, whatever name the model gave it", () => {
+    for (const [name, sent] of [
+      ["read file", "read_file"],
+      ["power_chat/look", "power_chat_look"],
+      ["", "unknown"],
+      ["x".repeat(200), "x".repeat(128)],
+    ]) {
+      const { messages } = localBody({
+        messages: [
+          { role: "assistant", tool_calls: [{ id: "c1", function: { name } }] },
+          { role: "tool", tool_call_id: "c1", content: "There is no tool." },
+        ],
+      });
+      expect(messages).toMatchObject([
+        { tool_calls: [{ id: "c1", function: { name: sent } }] },
+        { role: "tool", tool_call_id: "c1" },
+      ]);
+      const { input } = chatGptBody({
+        input: [
+          { type: "function_call", call_id: "c1", name, arguments: "{}" },
+          { type: "function_call_output", call_id: "c1", output: "None." },
+        ],
+      });
+      expect(input).toMatchObject([
+        { type: "function_call", call_id: "c1", name: sent },
+        { type: "function_call_output", call_id: "c1" },
+      ]);
+    }
+  });
+
   it("knows which part ChatGPT means", () => {
     expect(partNamed("reasoning.effort")).toBe("reasoning");
     expect(partNamed("include[0]")).toBe("include");

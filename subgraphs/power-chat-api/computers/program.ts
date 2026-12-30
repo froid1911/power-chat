@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "0589c30c1dceb964fcd09891e8316d832ddba65ff97011df838406af9e25a390";
+  "d2f519e51d40fdaab0bc266340d3f56a8f7c866bd86395e4b375d29e706304ea";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -109,6 +109,7 @@ var CAN_GO = [
 var partNamed = (param) => CAN_GO.find((part) => param === part || /^[.[]/.test(param.slice(part.length)) && param.startsWith(part)) || null;
 var isInside = (url) => typeof url === "string" && /^data:/i.test(url);
 var isName = (name) => typeof name === "string" && /^[\\w.-]{1,128}$/.test(name);
+var calledAs = (name) => asText(name).replace(/[^\\w.-]/g, "_").slice(0, 128) || "unknown";
 function functionsIn(tools) {
   return asList(tools).flatMap((given) => {
     const tool = asObject(given) || {};
@@ -186,9 +187,10 @@ function responsesItem(given) {
     case "reasoning":
       return asText(item.encrypted_content) ? [pick(item, ["type", "id", "summary", "encrypted_content"])] : [];
     case "function_call":
-      return isName(item.name) && asText(item.call_id) ? [
+      return asText(item.call_id) ? [
         {
-          ...pick(item, ["type", "call_id", "name"]),
+          ...pick(item, ["type", "call_id"]),
+          name: calledAs(item.name),
           arguments: asText(item.arguments),
           namespace: TOOL_GROUP
         }
@@ -266,13 +268,13 @@ function chatMessage(given) {
   const calls = asList(message.tool_calls).flatMap((one) => {
     const call = asObject(one) || {};
     const fn = asObject(call.function);
-    if (!fn || !isName(fn.name))
+    if (!fn)
       return [];
     return [
       {
         id: asText(call.id),
         type: "function",
-        function: { name: fn.name, arguments: asText(fn.arguments) }
+        function: { name: calledAs(fn.name), arguments: asText(fn.arguments) }
       }
     ];
   });
