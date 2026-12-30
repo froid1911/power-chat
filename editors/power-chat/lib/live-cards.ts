@@ -24,6 +24,7 @@ export abstract class LiveCards<T extends Shown> {
   /** Not found the first time; the next time counts. */
   private readonly doubted = new Set<string>();
   private failures = 0;
+  private stops = 0;
   private gathering: ReturnType<typeof setTimeout> | null = null;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly listeners = new Set<() => void>();
@@ -105,6 +106,7 @@ export abstract class LiveCards<T extends Shown> {
 
   /** The chat is closed: nothing is asked any more. */
   stop(): void {
+    this.stops++;
     if (this.gathering) clearTimeout(this.gathering);
     this.gathering = null;
     for (const timer of this.timers) clearTimeout(timer);
@@ -112,10 +114,12 @@ export abstract class LiveCards<T extends Shown> {
   }
 
   protected async request(ids: string[]): Promise<void> {
+    const { stops } = this;
     let cards: T[];
     try {
       cards = await this.askFor(ids);
     } catch {
+      if (stops !== this.stops) return;
       const pause = PAUSES_MS[this.failures++];
       if (pause) this.later(pause, ids);
       return;
@@ -128,7 +132,8 @@ export abstract class LiveCards<T extends Shown> {
       (id) => !this.doubted.has(id) && this.known.get(id) === undefined,
     );
     for (const id of again) this.doubted.add(id);
-    if (again.length > 0) this.later(SECOND_LOOK_MS, again);
+    if (again.length > 0 && stops === this.stops)
+      this.later(SECOND_LOOK_MS, again);
     this.lose(missing.filter((id) => !again.includes(id)));
   }
 

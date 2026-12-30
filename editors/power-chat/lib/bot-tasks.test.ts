@@ -107,6 +107,29 @@ describe("the longer work that cards show", () => {
     expect(tasks.of("t1")).toBeUndefined();
   });
 
+  it.each([
+    ["fails", () => Promise.reject(new Error("offline"))],
+    ["finds nothing", () => Promise.resolve([])],
+  ])(
+    "asks nothing more when it closes and what it asked %s",
+    async (_, end) => {
+      const { ask, tasks } = start();
+      ask.mockImplementation(async () => {
+        await new Promise((done) => setTimeout(done, 100));
+        return end();
+      });
+      tasks.draw("t1");
+      await soon();
+      tasks.stop();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(ask).toHaveBeenCalledTimes(1);
+      // Opened again, it asks as before.
+      tasks.draw("t2");
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(ask.mock.calls.length).toBeGreaterThan(2);
+    },
+  );
+
   it("asks nothing once the chat is closed", async () => {
     const { ask, tasks } = start();
     tasks.draw("t1");
