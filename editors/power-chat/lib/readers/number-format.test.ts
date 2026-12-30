@@ -161,3 +161,17 @@ it("writes an exponent as the format and the language have it", () => {
   expect(shown(123456, "0.00E+00", 164, "de-DE")).toBe("1,23E+05");
   expect(shown(-1.5e300, undefined, 0, "de-DE")).toBe("-1,5E+300");
 });
+
+it("keeps the minus and the zeros in languages with their own digits", () => {
+  for (const locale of ["ar-EG", "fa-IR"]) {
+    const as = (value: number, code?: string) =>
+      shown(value, code, 164, locale);
+    for (const code of [undefined, "0", "#,##0.00", "#,###"])
+      expect(as(-1234, code), `${locale} ${code}`).toBe(`-${as(1234, code)}`);
+    expect(as(1234, "#,###")).toBe(as(1234, "#,##0"));
+    expect(as(-0.001, "0.00")).toBe(as(0, "0.00"));
+    // As in English: a zero that `#` leaves out, and one that it keeps.
+    expect(as(0, "#")).toBe("");
+    expect(as(0.5, "#.0")).toBe(as(0.5, "0.0").slice(1));
+  }
+});

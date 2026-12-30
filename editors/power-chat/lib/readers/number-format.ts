@@ -335,13 +335,16 @@ function numberShow(tokens: Token[], locale?: string): Show {
   });
   // Without a `0` before the point, as in `#` and `??`, a zero there isn't written.
   const bare = !whole.includes("0");
+  // Some languages have digits of their own.
+  const nought = new Intl.NumberFormat(locale).format(0);
   return (value) => {
     const scaled = exact(value * 100 ** percent) / 1000 ** thousands;
     // As text it is rounded as on paper: 1.005 is 1.01, though it is stored as a bit less.
     const shown = format.format(String(exact(scaled)) as `${number}`);
     if (!bare) return laid(shown);
-    const left = shown.replace(/^0(?!\d)/, "");
-    return laid(/\d/.test(left) ? left : "");
+    const rest = shown.startsWith(nought) ? shown.slice(nought.length) : shown;
+    const left = /^\p{Nd}/u.test(rest) ? shown : rest;
+    return laid(/\p{Nd}/u.test(left) ? left : "");
   };
 }
 
@@ -364,7 +367,7 @@ export function showBy(
   /** With a minus, unless nothing is left of it after rounding. */
   const negative = (show: Show, value: number): string => {
     const shown = show(-value);
-    return /[1-9]/.test(shown) ? `-${shown}` : shown;
+    return shown === show(0) ? shown : `-${shown}`;
   };
   const date = isDate(sections[0] ?? "");
   const [first, second] = sections.map(testOf);
