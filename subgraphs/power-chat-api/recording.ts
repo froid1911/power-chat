@@ -652,7 +652,8 @@ async function follow(
     await setFile(db, file, {
       state: "STORED",
       length_ms: upToNow(Date.parse(startedAt)),
-      next_try: iso(now() + START_LOST_MS),
+      // A day later it is there, or never comes.
+      next_try: isGivenUp ? null : iso(now() + START_LOST_MS),
     });
     return;
   }
@@ -1084,15 +1085,22 @@ export async function transcribe(deps: RecordingDeps): Promise<boolean> {
       soon ||= file.state === "RECORDING";
       continue;
     }
-    const canTry =
-      deps.transcribe && due(file, now()) && (paused.get(db) ?? 0) <= now();
-    // After a long outage, what was never tried gets its one try.
-    const isFirst = canTry && file.tries === 0;
-    if (row.give_up_at && Date.parse(row.give_up_at) <= now() && !isFirst) {
+    const isOver = () =>
+      row.give_up_at !== null && Date.parse(row.give_up_at) <= now();
+    if (isOver() && deps.transcribe && file.tries === 0) {
+      // The day went by in an outage, before anyone tried: it begins anew.
+      row.give_up_at = iso(now() + GIVE_UP_MS);
+      await db
+        .updateTable("recordings")
+        .set({ give_up_at: row.give_up_at })
+        .where("id", "=", row.id)
+        .execute();
+    }
+    if (isOver()) {
       await setFile(db, file, { state: "LOST" });
     } else if (!deps.transcribe) {
       await setProblem(deps, row, "Transcription isn't set up.");
-    } else if (canTry) {
+    } else if (due(file, now()) && (paused.get(db) ?? 0) <= now()) {
       await transcribeFile(deps, row, file);
       soon = true;
     }

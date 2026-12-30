@@ -651,14 +651,45 @@ describe("the text", () => {
     expect(await lines()).toHaveLength(3);
   });
 
-  it("gets no more than one try after such an outage", async () => {
+  it("has its whole day though nobody can write it down right after such an outage", async () => {
+    world.failWith = new TranscriptionError("Unreachable.", true);
+    world.time += GIVE_UP_MS + MINUTE;
+    await step(3);
+    expect(await row()).toMatchObject({
+      state: "TRANSCRIBING",
+      problem: "Unreachable.",
+    });
+    world.failWith = null;
+    world.time += 2 * MINUTE;
+    await step(3);
+    expect(await row()).toMatchObject({ state: "READY", problem: null });
+    expect(await lines()).toHaveLength(3);
+  });
+
+  it("is given up a day after such an outage if it never works", async () => {
     world.failWith = new TranscriptionError("It answered 400.", false);
     world.time += GIVE_UP_MS + MINUTE;
     await step(3);
+    expect((await row())?.state).toBe("TRANSCRIBING");
+    world.time += GIVE_UP_MS;
+    await step(2);
     expect(await row()).toMatchObject({
       state: "INCOMPLETE",
       problem: "It answered 400.",
     });
+  });
+
+  it("comes after such an outage though the voice server forgot the file", async () => {
+    await world.db
+      .updateTable("recording_files")
+      .set({ state: "RECORDING" })
+      .where("user_id", "=", "bob")
+      .execute();
+    world.running.clear();
+    world.time += GIVE_UP_MS + MINUTE;
+    await step(3);
+    expect(await row()).toMatchObject({ state: "READY", problem: null });
+    expect(await lines()).toHaveLength(3);
   });
 
   it("plays a line's own sound, and nothing for a made-up one", async () => {
