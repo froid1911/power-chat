@@ -26,6 +26,7 @@ import {
 import { CopyButton } from "./CopyButton.js";
 import { Swatches } from "./Dialogs.js";
 import { LockIcon } from "./icons.js";
+import { useHeld } from "./settings-parts.js";
 import { focusIt } from "./webhook-parts.js";
 import {
   Avatar,
@@ -103,6 +104,18 @@ export function WebhookForm({
   }, [tried]);
   // Nothing here is kept anywhere else.
   useUnsaved(true);
+  const filled = JSON.stringify([
+    name,
+    picture,
+    color,
+    channelId,
+    signature,
+    header,
+    secret,
+    mentions,
+  ]);
+  const [before] = useState(filled);
+  useHeld(filled !== before);
   const ids = useId();
 
   const sender = SENDERS[signature];

@@ -29,7 +29,7 @@ import { Swatches } from "./Dialogs.js";
 import { LockIcon } from "./icons.js";
 import { OutgoingGuide } from "./OutgoingGuide.js";
 import { ServiceWay } from "./ServiceWay.js";
-import { listed } from "./settings-parts.js";
+import { listed, useHeld } from "./settings-parts.js";
 import { Field, GhostButton, inputClass, PrimaryButton, Switch } from "./ui.js";
 import { Hint, PictureField, Problem, SecretField } from "./WebhookForm.js";
 import { ChannelName, focusIt } from "./webhook-parts.js";
@@ -104,6 +104,23 @@ export function OutgoingForm({
   }, [tried]);
   // Nothing here is kept anywhere else.
   useUnsaved(true);
+  const filled = JSON.stringify([
+    name,
+    purpose,
+    picture,
+    color,
+    typed,
+    [...picked].sort(),
+    via,
+    address,
+    secret,
+    drops,
+    who,
+    [...people].sort(),
+    answers,
+  ]);
+  const [before] = useState(filled);
+  useHeld(filled !== before);
   const ids = useId();
 
   const word = typed ?? wordOf(name);
