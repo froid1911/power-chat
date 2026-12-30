@@ -1152,6 +1152,11 @@ function readFormula(
       part("sub", "sub");
       part("sup", "super");
       return;
+    case "sPre":
+      part("sup", "super");
+      part("sub", "sub");
+      part("e");
+      return;
     case "rad":
       part("deg", "super");
       say("√", position);
@@ -1179,6 +1184,12 @@ function readFormula(
           if (i > 0) say(", ", position);
           readFormula(each, position, say);
         });
+      });
+      return;
+    case "eqArr":
+      childrenNamed(element, "e").forEach((each, i) => {
+        if (i > 0) say("; ", position);
+        readFormula(each, position, say);
       });
       return;
     default:

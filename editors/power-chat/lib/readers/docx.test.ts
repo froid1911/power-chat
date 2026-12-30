@@ -1869,6 +1869,17 @@ describe("what Word shows and a simple reader would lose", () => {
     ]);
   });
 
+  it("raises and lowers marks before a letter, and keeps equations apart", async () => {
+    const r = (text: string) => `<m:r><m:t>${text}</m:t></m:r>`;
+    const layout = await layoutOf({
+      body: [
+        `<w:p><m:oMath><m:sPre><m:sPrePr/><m:sub>${r("6")}</m:sub><m:sup>${r("14")}</m:sup><m:e>${r("C")}</m:e></m:sPre></m:oMath></w:p>`,
+        `<w:p><m:oMath><m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e><m:eqArr><m:eqArrPr/><m:e>${r("x=1")}</m:e><m:e>${r("y=2")}</m:e></m:eqArr></m:e></m:d></m:oMath></w:p>`,
+      ],
+    });
+    expect(said(layout)).toEqual(["^14_6C", "{x=1; y=2"]);
+  });
+
   it("reads fractions in fractions without end only once", async () => {
     const deep = `${"<m:f><m:num>".repeat(60)}<m:r><m:t>1+1</m:t></m:r>${"</m:num></m:f>".repeat(60)}`;
     const layout = await layoutOf({
