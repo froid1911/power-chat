@@ -152,6 +152,7 @@ export function createBackground(
       let since: number | undefined;
       let frames = 0;
       let busy = 0;
+      let waits: number[] = [];
       const stream = new TransformStream<VideoFrame, VideoFrame>({
         transform(frame, controller) {
           if (signal.aborted || (choice === "none" && requested !== "none")) {
@@ -165,6 +166,7 @@ export function createBackground(
           }
           const current = camera!;
           const began = performance.now();
+          const waited = began - frame.timestamp / 1000;
           current.transform(frame, controller);
           const now = performance.now();
           if (track.muted || !track.enabled) {
@@ -175,17 +177,26 @@ export function createBackground(
             since = now;
             frames = 0;
             busy = 0;
+            waits = [];
             return;
           }
           frames++;
           busy += now - began;
+          waits.push(waited);
           const elapsed = now - since;
           // Four more seconds each: with half as many masks, then with a
           // picture of half the size.
           if (elapsed < 4000) return;
-          // Too slow for 14 a second. How many come says nothing: in a dim room
-          // a camera gives fewer by itself.
-          if (frames * 1000 < 14 * busy) {
+          // Under 14 a second is too slow, unless the camera gives no more, as in
+          // a dim room: then each picture is taken as it comes. On a busy device
+          // most have waited. The two clocks differ, so the soonest one counts
+          // as no wait.
+          const soonest = Math.min(...waits);
+          const late = waits.filter((wait) => wait - soonest > 8).length;
+          if (
+            frames * 1000 < 14 * busy ||
+            (frames * 1000 < 14 * elapsed && late * 2 > frames)
+          ) {
             if (current.small)
               throw new Error("Camera processing is too slow.");
             if (current.reduced) current.small = true;
@@ -194,6 +205,7 @@ export function createBackground(
           since = now;
           frames = 0;
           busy = 0;
+          waits = [];
         },
       });
       active = true;
