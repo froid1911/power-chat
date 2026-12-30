@@ -73,7 +73,8 @@ describe("in Connect", () => {
     vi.resetModules();
   });
 
-  it("starts with the package, before any drive is open, and shows the note where the drive is closed", async () => {
+  /** Connect with a drive that it doesn't know, for somebody who is banned. */
+  const connect = async () => {
     vi.useFakeTimers();
     const shown: string[] = [];
     const element = () => ({
@@ -84,31 +85,55 @@ describe("in Connect", () => {
         shown.push(text);
       },
     });
-    vi.stubGlobal("document", {
+    const page = {
       hidden: false,
+      addEventListener: () => undefined,
       querySelector: () => null,
       getElementById: () => null,
       createElement: element,
       body: { append: () => undefined },
-    });
-    vi.stubGlobal("location", { pathname: "/d/team" });
+    };
+    vi.stubGlobal("document", page);
+    const reload = vi.fn();
+    vi.stubGlobal("location", { pathname: "/d/team", reload });
     vi.stubGlobal("window", {
       ph: { drives: [], switchboardUrl: "http://note/graphql" },
+      addEventListener: () => undefined,
     });
     vi.stubGlobal("localStorage", undefined);
     const asked: string[] = [];
+    const ban = { on: true };
     vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
       asked.push(init.body);
-      return Response.json({
-        errors: [{ message: "Banned.", extensions: { code: "BANNED" } }],
-      });
+      return Response.json(
+        ban.on
+          ? { errors: [{ message: "Banned.", extensions: { code: "BANNED" } }] }
+          : { data: {} },
+      );
     });
     vi.doMock("./unread.js", () => ({ useChatDriveBadge: () => null }));
     // As Connect loads it.
     await import("../module.js");
     await vi.advanceTimersByTimeAsync(2_000);
+    return { shown, asked, page, ban, reload };
+  };
+
+  it("starts with the package, before any drive is open, and shows the note where the drive is closed", async () => {
+    const { asked, shown } = await connect();
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatch(/powerChatBanned.*"driveId":"team"/);
     expect(shown[0]).toBe("You're banned from this chat");
+  });
+
+  it("reloads for someone who was let in again while the tab was hidden", async () => {
+    const { asked, page, ban, reload } = await connect();
+    page.hidden = true;
+    ban.on = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(asked).toHaveLength(1);
+    expect(reload).not.toHaveBeenCalled();
+    page.hidden = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

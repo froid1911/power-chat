@@ -74,9 +74,7 @@ const connect = () => (window as { ph?: Connect }).ph;
 function closedDrive(): string | null {
   const slug = drivePathOf(location.pathname)?.split("/").at(-1);
   // While the app is there, it says so itself.
-  if (!slug || document.hidden || document.querySelector(".pc-root")) {
-    return null;
-  }
+  if (!slug || document.querySelector(".pc-root")) return null;
   const ph = connect();
   // Connect is still starting.
   if (!ph?.drives) return null;
@@ -137,5 +135,8 @@ export function watchForBan(): void {
       if (voice.get().phase === "idle") location.reload();
     },
   });
-  setInterval(() => void look(), LOOK_MS);
+  // Hidden, it asks nothing and forgets nothing: the ban may be lifted meanwhile.
+  setInterval(() => {
+    if (!document.hidden) void look();
+  }, LOOK_MS);
 }
