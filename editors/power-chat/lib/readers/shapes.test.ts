@@ -203,6 +203,36 @@ describe("drawn shapes", () => {
     );
   });
 
+  it("know every name that the file format gives to a length or an angle", () => {
+    const named = {
+      ...{ wd2: 500, wd3: 333.333, wd4: 250, wd5: 200, wd6: 166.667 },
+      ...{ wd8: 125, wd10: 100, wd12: 83.333, wd32: 31.25 },
+      ...{ hd2: 250, hd3: 166.667, hd4: 125, hd5: 100, hd6: 83.333 },
+      ...{ hd8: 62.5, ssd2: 250, ssd4: 125, ssd6: 83.333, ssd8: 62.5 },
+      ...{ ssd16: 31.25, ssd32: 15.625 },
+    };
+    const angles = {
+      ...{ cd8: 45, cd4: 90, "3cd8": 135, cd2: 180 },
+      ...{ "5cd8": 225, "3cd4": 270, "7cd8": 315 },
+    };
+    const shape = drawn(
+      `<a:gdLst>${Object.keys(angles)
+        .map((name) => `<a:gd name="in${name}" fmla="*/ ${name} 1 60000"/>`)
+        .join(
+          "",
+        )}</a:gdLst><a:pathLst><a:path><a:moveTo><a:pt x="0" y="0"/></a:moveTo>${[
+        ...Object.keys(named),
+        ...Object.keys(angles).map((name) => `in${name}`),
+      ]
+        .map((name) => `<a:lnTo><a:pt x="${name}" y="0"/></a:lnTo>`)
+        .join("")}</a:path></a:pathLst>`,
+      ...[1000, 500],
+    );
+    expect(shape?.path.split("L").slice(1)).toEqual(
+      [...Object.values(named), ...Object.values(angles)].map((x) => `${x} 0`),
+    );
+  });
+
   it("are left out when they have no beginning, or no end", () => {
     expect(drawn("")).toBeNull();
     expect(

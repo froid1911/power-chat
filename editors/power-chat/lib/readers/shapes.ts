@@ -821,26 +821,21 @@ function guidesOf(
   h: number,
 ): Map<string, number> {
   const quarter = 5_400_000;
-  const known = new Map<string, number>(
-    Object.entries({
+  const short = Math.min(w, h);
+  const parts = (name: string, whole: number, ...of: number[]) =>
+    of.map((each): [string, number] => [`${name}d${each}`, whole / each]);
+  const known = new Map<string, number>([
+    ...Object.entries({
       ...{ l: 0, t: 0, r: w, b: h, w, h, hc: w / 2, vc: h / 2 },
-      ...{
-        wd2: w / 2,
-        wd3: w / 3,
-        wd4: w / 4,
-        hd2: h / 2,
-        hd3: h / 3,
-        hd4: h / 4,
-      },
-      ...{ ss: Math.min(w, h), ls: Math.max(w, h) },
-      ...{
-        cd4: quarter,
-        cd2: 2 * quarter,
-        "3cd4": 3 * quarter,
-        cd8: quarter / 2,
-      },
+      ...{ ss: short, ls: Math.max(w, h) },
+      ...{ "3cd4": 3 * quarter, "3cd8": 1.5 * quarter },
+      ...{ "5cd8": 2.5 * quarter, "7cd8": 3.5 * quarter },
     }),
-  );
+    ...parts("w", w, 2, 3, 4, 5, 6, 8, 10, 12, 32),
+    ...parts("h", h, 2, 3, 4, 5, 6, 8),
+    ...parts("ss", short, 2, 4, 6, 8, 16, 32),
+    ...parts("c", 4 * quarter, 2, 4, 8),
+  ]);
   const angle = (value: number) => (value / 60_000 / 180) * Math.PI;
   for (const list of ["avLst", "gdLst"]) {
     for (const { attributes } of childrenNamed(
