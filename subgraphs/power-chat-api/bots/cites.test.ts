@@ -189,6 +189,47 @@ it("reads a block of plain text as text, and one without a language only where i
   expect(write(code).content).toBe(code);
 });
 
+it("reads drawings, calendars and other files with words as text", () => {
+  const drawing = (words: string) =>
+    `<svg><style>a[[]]{}</style><text x="[[]]">Next step${words}</text></svg>`;
+  const words = "No lead yet [[None]], no date [[]], none [[?]], one [d1].";
+  const rest = "No lead yet, no date, none, one.";
+  const ends = ["ics", "vcf", "srt", "tab", "mdx", "mdown", "rst", "tex"];
+  const { files, docs } = write("Here", {
+    files: [
+      file("plan.svg", drawing(" [[]]")),
+      file("cited.svg", drawing(" [d2]")),
+      ...ends.map((end) => file(`a.${end}`, words)),
+    ],
+  });
+  expect(files.map(({ text }) => text)).toEqual([
+    drawing(""),
+    drawing(""),
+    ...ends.map(() => rest),
+  ]);
+  expect(docs).toEqual(["doc-two", "doc-one"]);
+  const block = (text: string) => `\`\`\`svg\n${text}\n\`\`\``;
+  expect(write(block(drawing(" [[null]]"))).content).toBe(block(drawing("")));
+});
+
+it("leaves a pattern and a string in code, whatever is in them", () => {
+  const block = (language: string, text: string) =>
+    `\`\`\`${language}\n${text}\n\`\`\``;
+  for (const code of [
+    block("", "grep '[[-]]' file\nsed s/[[?]]//"),
+    block("lua", "x = [[none]]\nprint([[n/a]])"),
+  ])
+    expect(write(code).content).toBe(code);
+  expect(write(block("lua", "-- no source [[none]]")).content).toBe(
+    block("lua", "-- no source"),
+  );
+  // In a table it is no string.
+  expect(write(block("csv", "rent=[[none]],([[n/a]])")).content).toBe(
+    block("csv", "rent=,()"),
+  );
+  expect(write(block("lua", "x = [[d1]]")).content).toContain("x = [1]");
+});
+
 it("leaves every value of a table in its column", () => {
   const rows = ["[d1]", "[[d2]]", "[[]]", "[[none]]", "a [d3]"];
   const table = (sources: string[]) =>

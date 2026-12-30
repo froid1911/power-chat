@@ -52,9 +52,9 @@ const EMPTY_MARK = String.raw`\[\[\s*(?:none|null|n/?a|no (?:source|record|docum
 /** Those of them that are a value in code, or an empty list. */
 const VALUE_MARK = String.raw`\[\[\s*(?:null|NULL|None|NA|[-?]*)\s*\]\]`;
 const VALUE = new RegExp(`^${VALUE_MARK}$`);
-const VALUES = new RegExp(` *${VALUE_MARK}`, "g");
-/** Those that say that there is nothing in any language of code. */
-const SIGNS = / *\[\[\s*[-?]+\s*\]\]/g;
+const EMPTY_MARKS = new RegExp(` *${EMPTY_MARK}`, "gi");
+/** Those that say that there is nothing in any code, but for a pattern. */
+const SIGNS = / *(?<!['"/])\[\[\s*[-?]+\s*\]\](?!['"/])/g;
 const LINKED = String.raw`\[(?<words>(?:\\.|[^\]\\\n])*)\]\(\s*<?\s*doc:\s*(?<id>[\w-]*)[^)\n]*\)`;
 const CITED = new RegExp(
   String.raw`(?<blank>[ \t]*)(?:(?<mark>${MARK}|${EMPTY_MARK})|${LINKED})`,
@@ -115,11 +115,15 @@ const withWholeMarks = (text: string, named: (id: string) => unknown) =>
     return ids?.match(/d\d+/g)?.every(named) ? `[[${ids}]]` : found;
   });
 
+/** Files with rows, and files with words, by their endings or languages. */
+const ROWS = /^(?:csv|tsv|tab|ics|vcf|srt|vtt|ass|eml)$/i;
+const WORDS =
+  /^(?:md|markdown|mdown|mkd|mdx|mdc|te?xt|plain(?:text)?|rst|adoc|asciidoc|org|tex)$/i;
 const PAGE_PART = new RegExp(`${HTML_PART}|${HTML_TAG}|[^<]+|<`, "gi");
 
 /**
- * Pages, tables and plain text may be in a block of code, but people read them
- * as text: there `[[]]` says that there is no source, and `[d1]` is a mark.
+ * Pages, drawings, tables and plain text may be in a block of code, but people
+ * read them as text: there `[[]]` says that there is no source, and `[d1]` is a mark.
  */
 function withTextMarks(
   code: string,
@@ -127,13 +131,14 @@ function withTextMarks(
   named: (id: string) => unknown,
 ): string {
   const inText = (text: string) =>
-    withWholeMarks(text, named).replace(VALUES, "");
-  if (/^(?:csv|tsv)$/i.test(language)) return inText(code);
-  if (/^(?:md|markdown|te?xt|plain(?:text)?)$/i.test(language))
+    withWholeMarks(text, named).replace(EMPTY_MARKS, "");
+  if (ROWS.test(language)) return inText(code);
+  if (WORDS.test(language))
     return byCode(code, (part, isCode) =>
       isCode ? blockWithTextMarks(part, named) : inText(part),
     );
-  if (!isWebPage(code, language.toLowerCase())) return code;
+  const isDrawing = /^svg$/i.test(language);
+  if (!isDrawing && !isWebPage(code, language.toLowerCase())) return code;
   return code.replace(PAGE_PART, (part: string, element?: string) =>
     part.startsWith("<") && element?.toLowerCase() !== "title"
       ? part
@@ -191,7 +196,11 @@ export function numbered(
         "blank" | "mark" | "words" | "id",
         string | undefined
       >;
-      if (isCode && mark && VALUE.test(mark)) return found;
+      const before = whole[(match.at(-3) as number) - 1];
+      const isValue =
+        mark &&
+        (VALUE.test(mark) || (/[=(]/.test(before) && !/d\d/.test(mark)));
+      if (isCode && isValue) return found;
       const ids = mark ? (mark.match(/d\d+/g) ?? []) : [id ?? ""];
       const numbers = [...new Set(ids)]
         .map((one) => numberOf(one, isCode))
