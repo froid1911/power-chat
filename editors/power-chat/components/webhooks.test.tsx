@@ -194,6 +194,47 @@ describe("a message from a webhook", () => {
     expect(markInk("#6b7280")).not.toBe("#6b7280");
     expect(markInk("#000")).toBe(markInk("#000000"));
   });
+  it("shows marks on the title area of an app, also on a light one", () => {
+    const html = inChat(
+      message({
+        authorId: "webhook:w",
+        content: packCard({
+          line: ["Moved"],
+          facts: [
+            {
+              name: "Status",
+              value: [{ mark: "Done", icon: "COMPLETED", color: "#22c55e" }],
+            },
+            { name: "Priority", value: [{ mark: "High", icon: "HIGH" }] },
+            { name: "Project", value: [{ mark: "Site", color: "#14532d" }] },
+          ],
+          quotes: [],
+          open: { name: "Open Masthead", url: "https://x.io/m" },
+        })!,
+      }),
+      { newest: true },
+    );
+    const light = (color: string) => {
+      const [r, g, b] = (
+        color.startsWith("#")
+          ? [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16))
+          : color.match(/\d+/g)!.map(Number)
+      ).map((n) => ((n / 255 + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const inks = [...html.matchAll(/<svg[^>]*style="color:([^"]+)"/g)];
+    const [done, high, site] = inks.map(([, ink]) => ink);
+    // Both ends of its light blue.
+    for (const ground of ["#8cd3f7", "#6cc3ef"])
+      expect(
+        (light(ground) + 0.05) / (light(done) + 0.05),
+      ).toBeGreaterThanOrEqual(3);
+    expect(site).toBe("#14532d");
+    // Without a color of its own it is as the words there, and the tick in
+    // a dark mark is light.
+    expect(high).toBe("var(--pc-text-2)");
+    expect(html).toMatch(/--pc-text-2:#000000;--pc-chat:#8cd3f7/);
+  });
   it("has a badge, and opens no profile from the name or the picture", () => {
     const html = inChat(message({ authorId: "webhook:w1" }));
     expect(html).toContain(">Webhook</span>");

@@ -20,7 +20,12 @@ import {
 import { ChevronIcon } from "./icons.js";
 import { WebhookMark } from "./WebhookMark.js";
 
-function pieces(parts: CardPiece[], is24h: boolean, line = false) {
+function pieces(
+  parts: CardPiece[],
+  is24h: boolean,
+  line = false,
+  grounds?: string[],
+) {
   const last = parts.findLastIndex((p) => typeof p !== "string" && "mark" in p);
   return parts.map((p, i) => {
     if (typeof p === "string") return cardOnClock(p, is24h);
@@ -38,6 +43,7 @@ function pieces(parts: CardPiece[], is24h: boolean, line = false) {
         <WebhookMark
           piece={{ ...p, mark: cardOnClock(p.mark, is24h) }}
           quiet={line && i < last}
+          grounds={grounds}
         />
       </Fragment>
     );
@@ -92,6 +98,7 @@ function Details({ card, when }: { card: Card; when: string }) {
   const is24h = useClock24h();
   const app = appNamedIn(open?.name ?? "");
   const sign = app && signOf(app);
+  const title = app && titleOn(app);
   const states = facts.filter(isState).sort((a, b) => rank(a) - rank(b));
   const others = facts
     .filter((one) => !isState(one))
@@ -125,6 +132,11 @@ function Details({ card, when }: { card: Card; when: string }) {
                   color: "var(--card-on-title)",
                   // The words of the marks go by this one.
                   "--pc-text": "var(--card-on-title)",
+                  // On a light one, what else is in them turns around, too.
+                  ...(title?.text && {
+                    "--pc-text-2": title.text,
+                    "--pc-chat": title.from,
+                  }),
                 } as CSSProperties)
               : undefined
           }
@@ -142,7 +154,12 @@ function Details({ card, when }: { card: Card; when: string }) {
           {states.map(({ name, value }, i) => (
             <span key={i} title={name}>
               <span className="sr-only">{name}: </span>
-              {pieces(value, is24h)}
+              {pieces(
+                value,
+                is24h,
+                false,
+                title ? [title.from, title.to] : undefined,
+              )}
             </span>
           ))}
           {/* On a phone it stands among the facts, or it had a line of its own. */}

@@ -1,21 +1,39 @@
 import type { Mark } from "../lib/webhook-card.js";
 
-// Keep the hue where possible. The tinted pill is a little lighter than --pc-chat.
-export function markInk(color: string, tint = 14) {
+/** --pc-chat is the lighter of the two grounds that the chat has. */
+const CHAT = ["#28223a"];
+
+const rgbOf = (color: string) => {
   const hex =
     color.length === 4 ? color.slice(1).replace(/./g, "$&$&") : color.slice(1);
-  const rgb = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  return [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+};
+
+/**
+ * The color, made lighter or darker until it shows on all `grounds`, which are
+ * alike. Keeps the hue where possible.
+ */
+export function markInk(color: string, tint = 14, grounds = CHAT) {
+  const rgb = rgbOf(color);
   const linear = (n: number) =>
     n <= 10 ? n / 3294.6 : ((n / 255 + 0.055) / 1.055) ** 2.4;
   const light = ([r, g, b]: number[]) =>
     0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
-  // --pc-chat (#28223a) is the lighter of the two grounds.
-  const chat = [40, 34, 58];
-  const background = chat.map((n, i) => n + ((rgb[i] - n) * tint) / 100);
-  const minimum = 3 * (Math.max(light(chat), light(background)) + 0.05) - 0.05;
-  if (light(rgb) >= minimum) return color;
-  while (light(rgb) < minimum)
-    for (let i = 0; i < 3; i++) rgb[i] = Math.round(rgb[i] * 0.9 + 25.5);
+  // Each one by itself, and under the tinted pill.
+  const under = grounds.map(rgbOf).flatMap((ground) => {
+    const pill = ground.map((n, i) => n + ((rgb[i] - n) * tint) / 100);
+    return [light(ground), light(pill)];
+  });
+  const isLight = under[0] > 0.18;
+  const minimum = 3 * (Math.max(...under) + 0.05) - 0.05;
+  const maximum = (Math.min(...under) + 0.05) / 3 - 0.05;
+  const shows = () => (isLight ? light(rgb) <= maximum : light(rgb) >= minimum);
+  if (shows()) return color;
+  while (!shows())
+    for (let i = 0; i < 3; i++)
+      rgb[i] = isLight
+        ? Math.floor(rgb[i] * 0.9)
+        : Math.round(rgb[i] * 0.9 + 25.5);
   return "rgb(" + rgb.join(" ") + ")";
 }
 
@@ -90,7 +108,16 @@ function shape(icon?: string) {
   }
 }
 
-export function WebhookMark({ piece, quiet }: { piece: Mark; quiet: boolean }) {
+export function WebhookMark({
+  piece,
+  quiet,
+  grounds,
+}: {
+  piece: Mark;
+  quiet: boolean;
+  /** What it stands on, where that isn't the chat's own ground. */
+  grounds?: string[];
+}) {
   const tint = quiet ? 6 : 14;
   const color = piece.color ?? "var(--pc-text-2)";
   return (
@@ -107,7 +134,7 @@ export function WebhookMark({ piece, quiet }: { piece: Mark; quiet: boolean }) {
         viewBox="0 0 14 14"
         className="shrink-0"
         fill="currentColor"
-        style={{ color: piece.color ? markInk(color, tint) : color }}
+        style={{ color: piece.color ? markInk(color, tint, grounds) : color }}
       >
         {shape(piece.icon)}
       </svg>
