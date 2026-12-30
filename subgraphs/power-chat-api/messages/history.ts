@@ -85,13 +85,18 @@ export class History {
       this.deps.callers.actor(request, args.viewerId ?? ""),
     );
     const start = performance.now();
-    // Older pages lack nothing.
-    const stored = args.before
-      ? []
-      : (await this.deps.tables.catchingUp.unlisted()).filter(
-          // Two chats may have a channel of the same id.
-          (m) => m.serverId === args.serverId && m.channelId === args.channelId,
-        );
+    // Older pages lack nothing. Asked before the index is read: what it takes
+    // in between would be missing, and nobody would ask again.
+    const [unindexed, isBehind] = args.before
+      ? [[], false]
+      : await Promise.all([
+          this.deps.tables.catchingUp.unlisted(),
+          this.deps.tables.catchingUp.inChannel(args.channelId),
+        ]);
+    const stored = unindexed.filter(
+      // Two chats may have a channel of the same id.
+      (m) => m.serverId === args.serverId && m.channelId === args.channelId,
+    );
     const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
     let query = this.deps.tables
       .index()
@@ -141,10 +146,9 @@ export class History {
       rows = rows.slice(0, limit).reverse();
     }
     const isLatest = !args.before && !hasNewer;
-    const [listed, totalInChannel, catchingUp] = await Promise.all([
+    const [listed, totalInChannel] = await Promise.all([
       this.deps.finding.toDtos(rows),
       this.deps.finding.channelTotal(args.serverId, args.channelId),
-      isLatest ? this.deps.tables.catchingUp.inChannel(args.channelId) : false,
     ]);
     const unlisted = isLatest
       ? await this.afterListed(stored, listed, args.after)
@@ -156,7 +160,7 @@ export class History {
       cursor: rows[0] ? encodeCursor(rows[0]) : null,
       totalInChannel: totalInChannel + unlisted.length,
       tookMs: ms(start),
-      catchingUp,
+      catchingUp: isLatest && isBehind,
     };
   }
 
@@ -227,6 +231,8 @@ export class History {
       this.deps.callers.actor(request, args.viewerId ?? ""),
     );
     const { channelId } = target;
+    // Before the index is read, as for a page.
+    const isBehind = await this.deps.tables.catchingUp.inChannel(channelId);
     const tuple = [target.createdAt, args.messageId] as const;
     const [older, newer] = await Promise.all([
       this.deps.tables
@@ -262,10 +268,9 @@ export class History {
       ...newer.slice(0, half),
     ];
     const hasNewer = newer.length > half;
-    const [listed, totalInChannel, catchingUp] = await Promise.all([
+    const [listed, totalInChannel] = await Promise.all([
       this.deps.finding.toDtos(rows),
       this.deps.finding.channelTotal(args.serverId, channelId),
-      hasNewer ? false : this.deps.tables.catchingUp.inChannel(channelId),
     ]);
     const stored = unlisted.filter(
       (m) => m.serverId === args.serverId && m.channelId === channelId,
@@ -282,7 +287,7 @@ export class History {
       cursor: rows[0] ? encodeCursor(rows[0]) : null,
       totalInChannel: totalInChannel + added.length,
       tookMs: ms(start),
-      catchingUp,
+      catchingUp: !hasNewer && isBehind,
     };
   }
 

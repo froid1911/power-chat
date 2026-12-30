@@ -414,6 +414,22 @@ it("gives it also where a link leads to it, or to one before it", async () => {
   ]);
 });
 
+it.each(["page", "around"] as const)(
+  "%s has what the index took just before it says that nothing is missing",
+  async (how) => {
+    const { history, post, inChannel } = await setUpBehind();
+    inChannel.mockImplementation(async () => {
+      await post("s1", "general", 3, 3);
+      return false;
+    });
+    const { messages, catchingUp } = await (how === "page"
+      ? history.page(request, { serverId: "s1", channelId: "general" })
+      : history.around(request, { serverId: "s1", messageId: "general2" }));
+    expect(catchingUp).toBe(false);
+    expect(messages.map(({ id }) => id)).toContain("general3");
+  },
+);
+
 it("gives what is only stored to nobody who may not read it", async () => {
   const { history, assertCanReadChannel } = await setUpBehind();
   await expect(
