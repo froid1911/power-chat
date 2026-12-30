@@ -342,6 +342,54 @@ it("tells Power Chat when it is ended at the question", async () => {
   expect(all.chat.isGone()).toBe(true);
 });
 
+it("keeps a new link when it is ended while the old one ends", async () => {
+  const all = await world();
+  const { chat } = all;
+  // The Power Chat of before takes the call and never answers.
+  chat.trick(({ path }) => path.startsWith("/old/"));
+  mkdirSync(kept().at, { recursive: true });
+  const link = {
+    address: `${chat.address}/old`,
+    computerId: "computer-0",
+    secret: "s",
+    chat: "Old",
+    bot: "Bob",
+    allowed: true,
+  };
+  writeFileSync(kept().file, JSON.stringify({ link }));
+  const program = all.run("link", chat.base, CODE);
+  await program.sees("End that link and make a new one?");
+  program.type("y");
+  await program.sees("Is this your bot?");
+  program.type("y");
+  await until(
+    () => chat.seen.some(({ path }) => path === "/old/computers/leave"),
+    "the end of the old link",
+  );
+  program.child.kill("SIGINT");
+  expect(await program.ended).toBe(0);
+  expect(chat.isGone()).toBe(false);
+  const next = all.run();
+  await next.sees('Press "Allow"');
+  chat.allow();
+  await next.sees("Allowed.");
+});
+
+it("leaves nothing waiting for a yes when linking went wrong", async () => {
+  const all = await world();
+  all.chat.trick(({ path }, response) => {
+    if (!path.endsWith("/join")) return false;
+    response.destroy();
+    return true;
+  });
+  const program = all.run("link", all.chat.base, CODE);
+  await program.sees("Is this your bot?");
+  program.type("y");
+  expect(await program.ended).toBe(1);
+  expect(program.printed()).toContain("Try again with a new code.");
+  expect(all.chat.isGone()).toBe(true);
+});
+
 it("goes by what was typed before its input ended", async () => {
   const all = await world();
   const program = all.run("link", all.chat.base, CODE);

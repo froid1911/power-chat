@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "f83fa5ba39c7df8102f27146a8a06aad7c858506c67a7e0d282f688e1aefa618";
+  "d3931731cbddb71ab157537665c0a381e0e2dbaa3b7db53568d95d39a90c20e5";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -2394,9 +2394,10 @@ async function link(tools, typed) {
   try {
     isMine = await terminal.yes("Is this your bot?", false);
   } finally {
-    if (!isMine)
+    if (!isMine) {
       await leave();
-    atEnd(null);
+      atEnd(null);
+    }
   }
   if (!isMine) {
     say("Nothing was linked.");
@@ -2406,15 +2407,17 @@ async function link(tools, typed) {
     await askPowerChat(address, "computers/join", {}, { link: fresh });
   } catch {
     say("Power Chat couldn't finish the link. Try again with a new code.");
+    await leave();
     throw new End;
   }
+  store.kept.link = fresh;
+  store.save();
+  atEnd(null);
   if (before && !before.gone) {
     await askPowerChat(before.address, "computers/leave", {}, { link: before }).catch(() => {
       return;
     });
   }
-  store.kept.link = fresh;
-  store.save();
   await run(tools, true);
 }
 function aisIn({ store, login }) {

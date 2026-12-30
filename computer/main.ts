@@ -151,8 +151,10 @@ async function link(tools: Tools, typed: string[]): Promise<void> {
   try {
     isMine = await terminal.yes("Is this your bot?", false);
   } finally {
-    if (!isMine) await leave();
-    atEnd(null);
+    if (!isMine) {
+      await leave();
+      atEnd(null);
+    }
   }
   if (!isMine) {
     say("Nothing was linked.");
@@ -162,8 +164,14 @@ async function link(tools: Tools, typed: string[]): Promise<void> {
     await askPowerChat(address, "computers/join", {}, { link: fresh });
   } catch {
     say("Power Chat couldn't finish the link. Try again with a new code.");
+    // Only its answer may be lost, and then somebody could still allow it.
+    await leave();
     throw new End();
   }
+  // Before the old link ends: that can take a while.
+  store.kept.link = fresh;
+  store.save();
+  atEnd(null);
   if (before && !before.gone) {
     await askPowerChat(
       before.address,
@@ -172,8 +180,6 @@ async function link(tools: Tools, typed: string[]): Promise<void> {
       { link: before },
     ).catch(() => undefined);
   }
-  store.kept.link = fresh;
-  store.save();
   await run(tools, true);
 }
 
