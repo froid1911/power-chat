@@ -238,6 +238,21 @@ describe("slides", () => {
     expect(line).toMatchObject({ colour: "#385d8a", width: 0.2 });
   });
 
+  it("have the outline that they set themselves, else the one of their layout", async () => {
+    const place = '<p:ph type="body" idx="1"/>';
+    const layout = shape({
+      place,
+      look: `${HERE}<a:custGeom><a:pathLst><a:path w="10" h="10"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="10" y="0"/></a:lnTo><a:lnTo><a:pt x="10" y="10"/></a:lnTo><a:close/></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>`,
+    });
+    const outlineWith = async (look: string) =>
+      only(await shapesOf(shape({ place, look, text: runs("x") }), { layout }))
+        .outline;
+    expect(await outlineWith("")).toBe("M0 0L50 0L50 10Z");
+    expect(await outlineWith('<a:prstGeom prst="rect"/>')).toBe(
+      "M0 0L50 0L50 10L0 10Z",
+    );
+  });
+
   it("put groups where they are, however they count inside", async () => {
     const group = only(
       await shapesOf(

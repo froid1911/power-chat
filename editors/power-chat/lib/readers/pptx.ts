@@ -1033,7 +1033,10 @@ function shapeOf(
   if (!found) return [];
   const { box, size } = found;
 
-  const drawn = looks.map((look) => childNamed(look, "custGeom")).find(Boolean);
+  const nearest = looks
+    .map((look) => childNamed(look, "custGeom") ?? childNamed(look, "prstGeom"))
+    .find(Boolean);
+  const drawn = nearest?.name === "custGeom" ? nearest : null;
   const named = looks.map((look) => childNamed(look, "prstGeom")).find(Boolean);
   const adjust = Object.fromEntries(
     childrenNamed(childNamed(named, "avLst") ?? NOTHING, "gd").map(
