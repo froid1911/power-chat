@@ -162,6 +162,14 @@ it("shows an administrator nothing of a vault that they can't open", async () =>
   expect(gone).toMatchObject({ name: "A drive that is gone", open: false });
 });
 
+it("keeps a ticked topic with a long name", async () => {
+  const chat = await ready();
+  const topic = "funding ".repeat(40).trim();
+  const apps = await chat.set("vault-1", { topics: [topic] });
+  const vault = apps.find(({ driveId }) => driveId === "vault-1");
+  expect(vault?.topics).toEqual([topic]);
+});
+
 it("refuses what can't be read, in the same words as what isn't there", async () => {
   const chat = await ready();
   const why = (work: Promise<unknown>) =>

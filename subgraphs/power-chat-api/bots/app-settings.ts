@@ -48,7 +48,7 @@ import { topicsOf } from "./vault.js";
 
 const MAX_APPS = 20;
 const MAX_TOPICS = 200;
-const MAX_TOPIC = 200;
+const MAX_TOPIC = 1000;
 const MOST_NAMED = 20;
 /** So long, what members are told of an app isn't read again. */
 const SHOWN_FOR_MS = 30_000;
