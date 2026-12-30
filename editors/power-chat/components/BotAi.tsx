@@ -195,7 +195,10 @@ function upToDate(bot: Bot, computers: readonly Computer[]): Bot {
     return { ...bot, ai: null };
   const now = known && computers.find((one) => one.id === known.id);
   if (!bot.ai || !now) return bot;
-  const offer = now.offers.find((one) => one.id === known.offerId);
+  const offer = now.isOn
+    ? now.offers.find((one) => one.id === known.offerId)
+    : // As the server lists a bot whose computer is off.
+      { ready: false, problem: null };
   return {
     ...bot,
     ai: {
