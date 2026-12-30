@@ -16,6 +16,7 @@ import type { ChatMessage } from "../lib/api.js";
 import { drawsItself, isWebPage, pageFile, runsOf } from "../lib/code-block.js";
 import { OpenFile } from "../lib/file-bytes.js";
 import { formatBytes } from "../lib/files.js";
+import { loadAgain } from "../lib/load-part.js";
 import { offerPage } from "../lib/page-actions.js";
 import { useCopied } from "../lib/use-copied.js";
 import { CopyBlock } from "./CopyCode.js";
@@ -34,6 +35,8 @@ import { BoxRoom, useBoxes, useDownload, useSeen } from "./MessageFiles.js";
 const kept = new Map<string, ReactNode>();
 const MOST_KEPT = 100;
 
+const loadColours = () => import("./CodeColours.js");
+
 function useColours(code: string, language: string, seen: boolean): ReactNode {
   const key = `${language}\n${code}`;
   const drawn = kept.get(key);
@@ -42,7 +45,7 @@ function useColours(code: string, language: string, seen: boolean): ReactNode {
     if (!seen || !language || kept.has(key)) return;
     let gone = false;
     const colour = async () => {
-      const { coloured } = await import("./CodeColours.js");
+      const { coloured } = await loadAgain(loadColours);
       kept.set(key, await coloured(code, language));
       const [oldest] = kept.keys();
       if (kept.size > MOST_KEPT) kept.delete(oldest);

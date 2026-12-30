@@ -5,12 +5,12 @@
  */
 import type * as Pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import { loadPart, notLoaded } from "./load-part.js";
+import { loadPart, newAddress, notLoaded } from "./load-part.js";
 
 /** Both stay the files they are: packed with the app, they would only grow. */
-const LIBRARY = new URL("pdfjs-dist/legacy/build/pdf.min.mjs", import.meta.url)
+let library = new URL("pdfjs-dist/legacy/build/pdf.min.mjs", import.meta.url)
   .href;
-const WORKER = new URL(
+let worker = new URL(
   "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
   import.meta.url,
 ).href;
@@ -96,13 +96,13 @@ export type PdfLink = {
 export function openPdf(file: Blob): { pdf: Promise<Pdf>; close: () => void } {
   const gone = new AbortController();
   const open = async (): Promise<Pdf> => {
-    const library = await loadPart<Library>(
-      () => import(/* @vite-ignore */ LIBRARY),
+    const pdfjs = await loadPart<Library>(
+      () => import(/* @vite-ignore */ library),
     );
     const data = new Uint8Array(await file.arrayBuffer());
     if (gone.signal.aborted) throw new Error("Closed");
-    library.GlobalWorkerOptions.workerSrc = WORKER;
-    const task = library.getDocument({
+    pdfjs.GlobalWorkerOptions.workerSrc = worker;
+    const task = pdfjs.getDocument({
       data,
       BinaryDataFactory: Extras,
       useWorkerFetch: false,
@@ -113,7 +113,7 @@ export function openPdf(file: Blob): { pdf: Promise<Pdf>; close: () => void } {
       verbosity: 0,
     });
     gone.signal.addEventListener("abort", () => void task.destroy());
-    return { document: await task.promise, library };
+    return { document: await task.promise, library: pdfjs };
   };
   const pdf = open().catch((error: Error) => {
     if (error.name === "PasswordException")
@@ -121,7 +121,12 @@ export function openPdf(file: Blob): { pdf: Promise<Pdf>; close: () => void } {
     if (/^(InvalidPDF|Format|MissingPDF)/.test(error.name))
       throw new Error("This file is damaged or incomplete.");
     // The second half of it, which the first one loads.
-    if (/fake worker|import/i.test(error.message)) throw notLoaded(error);
+    if (/fake worker|import/i.test(error.message)) {
+      // The first half remembers that for good. A new copy of it doesn't.
+      library = newAddress(library);
+      worker = newAddress(worker);
+      throw notLoaded(error);
+    }
     throw error;
   });
   return { pdf, close: () => gone.abort() };

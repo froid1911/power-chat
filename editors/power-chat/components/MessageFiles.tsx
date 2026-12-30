@@ -74,6 +74,8 @@ const AHEAD_PX = 600;
 /** And so far, a picture lets go of its file again. */
 const FAR_PX = 4000;
 
+const loadVideoFrame = () => import("../lib/video-frame.js");
+
 /**
  * Watches whether an element is within `px` of what shows. A margin counts
  * from the element that scrolls: from the window, it would end at the edge of
@@ -369,7 +371,7 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
     const key = stillKey(api.fileUrl(path, messageId, id), { ref: content });
     const release = holdFile(key);
     stillFor(key, signal, async (stop) => {
-      const { videoFrame } = await import("../lib/video-frame.js");
+      const { videoFrame } = await loadAgain(loadVideoFrame);
       return videoFrame(
         size,
         (start, end) =>

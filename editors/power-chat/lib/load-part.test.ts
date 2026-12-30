@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { loadAgain, loadPart } from "./load-part.js";
 
@@ -51,4 +53,61 @@ it("asks elsewhere for what reads files, too", async () => {
       new TypeError(`Failed to fetch dynamically imported module: ${at}`),
     );
   expect((await loadPart(load)).default).toBe("the reader");
+});
+
+/** Fails as `failed` does, for a part of its own. */
+const gone = (name: string) => () =>
+  Promise.reject<unknown>(
+    new TypeError(
+      `Failed to fetch dynamically imported module: https://chat.example.org/${name}.js`,
+    ),
+  );
+
+it("gives everybody the same copy of a part that came from elsewhere", async () => {
+  const from = vi.fn(() => Promise.resolve<unknown>({ part: {} }));
+  const [one, two] = await Promise.all([
+    loadAgain(gone("same"), from),
+    loadAgain(gone("same"), from),
+  ]);
+  expect(two).toBe(one);
+  expect(await loadAgain(gone("same"), from)).toBe(one);
+  expect(from).toHaveBeenCalledOnce();
+});
+
+it("finds a part that the build put into an object of its own", async () => {
+  const inner = { Dialog: "it", [Symbol.toStringTag]: "Module" };
+  const from = () => Promise.resolve<unknown>({ t: inner });
+  expect(await loadAgain(gone("inner"), from)).toBe(inner);
+});
+
+/** What no person waits for, or what loads in a worker. */
+const ALONE = [
+  // The whole app: its parts ask for it by its own address.
+  "module.ts",
+  // background.ts asks again for both.
+  "index.ts",
+  "lib/readers/read.ts",
+  "lib/smaller/worker.ts",
+  "lib/sync-pace-later.ts",
+];
+
+it("asks again for every part that a person opens", () => {
+  const app = join(import.meta.dirname, "..");
+  const files = readdirSync(app, { recursive: true, encoding: "utf8" });
+  const once = files.filter((file) => {
+    if (!/\.tsx?$/.test(file) || /\.test\.|test-/.test(file)) return false;
+    const code = readFileSync(join(app, file), "utf8");
+    return [
+      ...code.matchAll(
+        /(?<!typeof |`)\bimport\("(?:\.|livekit)[^"]*"\)(?!\.[A-Z])/g,
+      ),
+    ].some(({ index }) => {
+      const before = code.slice(0, index);
+      if (/load(?:Again|Part)\b[^;]*$/.test(before)) return false;
+      // One that is asked for often has a name.
+      const name = [...before.matchAll(/^(?:const|function) (\w+)/gm)].at(-1);
+      return !new RegExp(`load(?:Again|Part)\\(${name?.[1]}\\)`).test(code);
+    });
+  });
+  expect(once.sort()).toEqual([...ALONE].sort());
 });
