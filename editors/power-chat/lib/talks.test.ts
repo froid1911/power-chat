@@ -323,6 +323,44 @@ describe("the list", () => {
     expect(source.talks).toHaveBeenCalledTimes(asked);
   });
 
+  it("keeps the number while someone reads down, until the server says the new one", async () => {
+    const { store, api, answerWith, ids } = setUp();
+    const lastMessageAt = "2026-12-22T11:00:00.000Z";
+    const seen: (string[] | undefined)[] = [];
+    answerWith([talk("a", { unread: 9, lastMessageAt })]);
+    store.watch(api, () => seen.push(ids()));
+    await settle();
+    for (const [minute, unread] of [
+      [10, 6],
+      [20, 3],
+    ]) {
+      answerWith([talk("a", { unread, lastMessageAt })]);
+      store.markRead(api, "a", `2026-12-22T10:${minute}:00.000Z`);
+      await settle(300);
+      expect(ids()).toEqual([`a:${unread}`]);
+    }
+    expect(seen.flat()).not.toContain("a:0");
+    // The end shows: gone at once.
+    store.markRead(api, "a", lastMessageAt);
+    expect(ids()).toEqual(["a:0"]);
+  });
+
+  it("asks for the number also where the mark before got lost", async () => {
+    const { store, api, source, answerWith, ids } = setUp();
+    const lastMessageAt = "2026-12-22T11:00:00.000Z";
+    answerWith([talk("a", { unread: 9, lastMessageAt })]);
+    store.watch(api, vi.fn());
+    await settle();
+    source.markRead.mockRejectedValueOnce(new Error("offline"));
+    store.markRead(api, "a", "2026-12-22T10:10:00.000Z");
+    await settle(300);
+    expect(ids()).toEqual(["a:9"]);
+    answerWith([talk("a", { unread: 3, lastMessageAt })]);
+    store.markRead(api, "a", "2026-12-22T10:20:00.000Z");
+    await settle(300);
+    expect(ids()).toEqual(["a:3"]);
+  });
+
   it("asks again where a mark overtook the list that was on its way", async () => {
     const { store, api, source, answerWith, ids } = setUp();
     answerWith([talk("a", { unread: 1 }), talk("b")]);

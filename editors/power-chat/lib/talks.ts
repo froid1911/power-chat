@@ -325,7 +325,10 @@ export function createTalkStore(
     markRead(source: TalkSource, id: string, at?: string): void {
       const entry = entryFor(source);
       const talk = entry.talks?.find((t) => t.id === id);
-      if (talk?.unread) {
+      // More waits further down: the number stays until the server says the
+      // new one, or it would go and come back with each page.
+      const isPart = !!talk?.unread && !!at && at < (talk.lastMessageAt ?? "");
+      if (talk?.unread && !isPart) {
         entry.version++;
         entry.talks = (entry.talks ?? []).map((t) =>
           t.id === id ? { ...t, unread: 0 } : t,
@@ -339,7 +342,6 @@ export function createTalkStore(
       // What came in the meantime counts all the same, and so does what is
       // further down than the mark.
       const { answered } = entry;
-      const isPart = !!talk?.unread && !!at && at < (talk.lastMessageAt ?? "");
       void sent.then(
         () => (isPart || entry.asked !== answered) && loadSoon(entry),
         () => undefined,
