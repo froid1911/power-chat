@@ -257,6 +257,48 @@ it("our open drive is read and written there, everything else here", async () =>
   expect(client.read.newDocument("some/type")).toBe("new here");
 });
 
+it("the drive that opens is there at once, and new as soon as the server says so", async () => {
+  let answer = (_: unknown) => {};
+  server.get.mockImplementation(
+    () => new Promise((resolve) => (answer = resolve)),
+  );
+  serveFromServer("power-chat");
+  await open("office");
+  const { reactorClient: client, documentCache: cache } = store;
+  const listed = store.drives[0];
+  expect(await client.get("office")).toBe(listed);
+  cache.documents.set("office", { value: listed });
+  expect(cache.get).not.toHaveBeenCalled();
+  answer(drive("office", "", ["plan", "fresh"], 5));
+  await soon();
+  expect(cache.get).toHaveBeenCalledExactlyOnceWith("office", true);
+  // From then on the server is asked.
+  server.get.mockImplementation(() => Promise.resolve("there: office"));
+  expect(await client.get("office")).toBe("there: office");
+});
+
+it("without the server the drive that opens shows as Connect has it", async () => {
+  server.get.mockImplementation(() => new Promise(() => {}));
+  serveFromServer("power-chat");
+  await open("office");
+  expect((await store.reactorClient.get("office")).header.id).toBe("office");
+});
+
+it("from one of our drives to another, that one is looked at anew", async () => {
+  remotes.push(remote("studio"));
+  put("drives", [...store.drives, drive("studio", "power-chat", ["a"])]);
+  serveFromServer("power-chat");
+  await open("office");
+  server.get.mockClear();
+  server.get.mockImplementation(() =>
+    Promise.resolve(drive("studio", "", ["a", "b"], 3)),
+  );
+  await open("studio");
+  expect(server.get).toHaveBeenCalledExactlyOnceWith("studio");
+  await open("studio");
+  expect(server.get).toHaveBeenCalledOnce();
+});
+
 it("asks there for what isn't known here yet, and here for what never got there", async () => {
   own.get.mockImplementation((id: string) =>
     id === "lost"

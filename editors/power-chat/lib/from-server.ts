@@ -279,6 +279,8 @@ class Page {
   /** Shown from the server until Connect lists its own. */
   private readonly ahead = new Map<string, Doc>();
   private readonly put = new WeakSet<Doc>();
+  /** The drive that just opened, until the server has said how it is now. */
+  private opening: string | undefined;
   private askedAgain = 0;
   private readonly pulling = new Map<string, boolean>();
   private mine: { client: Part; cache: DocumentCache } | undefined;
@@ -432,8 +434,12 @@ class Page {
           this.narrow(header.id);
       this.keepNewest();
       const open = ph.selectedDriveId;
-      if (open !== undefined && this.isServed(open)) this.install(own);
-      else this.leave(own);
+      if (open !== undefined && this.isServed(open)) {
+        const opens = !this.mine || open !== this.last.driveId;
+        if (opens) this.opening = open;
+        this.install(own);
+        if (opens) void this.pull(open);
+      } else this.leave(own);
       if (open !== this.last.driveId) {
         const drive = ph.drives?.find((d) => d.header.id === open);
         this.last = { driveId: open, app: drive?.header.meta?.preferredEditor };
@@ -543,7 +549,6 @@ class Page {
       this.mine = { client, cache };
       this.ours.add(client).add(cache);
       this.found = {};
-      void this.pull(ph.selectedDriveId!);
     }
     const { client, cache } = this.mine;
     // The Knowledge Vault puts in a client of its own for the whole page, and
@@ -573,6 +578,7 @@ class Page {
     const { found, mine } = this;
     this.found = {};
     this.mine = undefined;
+    this.opening = undefined;
     if (this.isOurs(ph.fullReactorClient)) setFullReactorClient(undefined);
     if (this.isOurs(ph.reactorClient))
       setReactorClient((found.client ?? own) as never);
@@ -665,6 +671,11 @@ class Page {
         if (isMissing(error)) return open.call(path, name, args);
         throw error;
       });
+    }
+    // Connect lists the drive that opens: nobody waits for the server first.
+    if (name === "get" && this.index.at.get(id!) === this.opening) {
+      const listed = store()?.drives?.find((d) => d.header.id === this.opening);
+      if (listed && args[1] === undefined) return Promise.resolve(listed);
     }
     const result = server.call(path, name, args);
     if (name === "get")
@@ -774,8 +785,19 @@ class Page {
         this.keepNewest();
         invalidateDriveNodes(driveId);
       }
+      if (this.opening === driveId) {
+        this.opening = undefined;
+        const shown = this.held().find((d) => d.header.id === driveId);
+        if (
+          fresh &&
+          shown &&
+          !isUpToDate(shown.header.revision, fresh.header.revision)
+        )
+          void this.mine?.cache.get(driveId, true).catch(() => undefined);
+      }
     } catch {
       // The next change or the next look tries again.
+      if (this.opening === driveId) this.opening = undefined;
     }
     const again = this.pulling.get(driveId);
     this.pulling.delete(driveId);
