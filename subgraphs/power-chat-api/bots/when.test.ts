@@ -416,6 +416,9 @@ describe("in words", () => {
     // The same in winter, not in summer.
     expect(sameClock("Africa/Lagos", "Europe/Berlin", now)).toBe(false);
     expect(sameClock("Etc/Unknown", "Europe/Berlin", now)).toBe(false);
+    // Their clocks change two days apart.
+    const later = at("2026-12-28T12:00:00Z");
+    expect(sameClock("Asia/Jerusalem", "Europe/Athens", later)).toBe(false);
     expect(placeOf("America/Argentina/Buenos_Aires")).toBe("Buenos Aires");
     expect(placeOf("UTC")).toBe("UTC");
   });

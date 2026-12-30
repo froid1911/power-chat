@@ -127,13 +127,25 @@ export function momentOf(date: string, time: string, zone: string): number {
   return fitting.length > 0 ? Math.min(...fitting) : before;
 }
 
+/** What {@link sameClock} found: looking at a whole year takes a moment. */
+const sameClocks = new Map<string, boolean>();
+
 /** Whether the clocks of two places show the same, all year round. */
 export function sameClock(one: string, other: string, now: number): boolean {
   if (one === other) return true;
   if (!isZone(one) || !isZone(other)) return false;
-  return Array.from({ length: 13 }, (_, i) => now + i * 30 * DAY_MS).every(
-    (at) => shownIn(at, one) === shownIn(at, other),
-  );
+  const today = Math.floor(now / DAY_MS);
+  const key = `${one} ${other} ${today}`;
+  let is = sameClocks.get(key);
+  if (is === undefined) {
+    // Some change their clocks only a day or two apart.
+    is = Array.from({ length: 366 }, (_, i) => (today + i) * DAY_MS).every(
+      (at) => shownIn(at, one) === shownIn(at, other),
+    );
+    if (sameClocks.size > 1000) sameClocks.clear();
+    sameClocks.set(key, is);
+  }
+  return is;
 }
 
 // ── when it is due ────────────────────────────────────────────────────────
