@@ -111,6 +111,8 @@ export type DocxCell = {
 
 export type DocxTable = {
   kind: "TABLE";
+  /** In Arabic or Hebrew: its first column is on the right. */
+  rtl: boolean;
   /** Each grid column's share of the table's width in percent; together 100. */
   columns: number[];
   /** Rows of cells. A cell covered by a rowSpan from above is left out. */
@@ -1708,6 +1710,8 @@ function parseTable(
     const borders = childrenNamed(tblPr, "tblBorders").at(0);
     if (borders) mergeBorders(tableBorders, parseBorders(borders));
   }
+  const bidi = tblPr ? childrenNamed(tblPr, "bidiVisual").at(0) : undefined;
+  const rtl = bidi !== undefined && toggleOn(bidi);
   const widths: number[] = [];
   const grid = childrenNamed(table, "tblGrid").at(0);
   if (grid) {
@@ -1799,16 +1803,20 @@ function parseTable(
           (outer === "right" && endColumn === gridColumns - 1);
         return tableBorders[isOuter ? outer : inner] ?? "none";
       };
+      // "Left" is where a row begins, which is on the right in Arabic.
+      const start = side(work.ownBorders.left, "left", "insideV");
+      const end = side(work.ownBorders.right, "right", "insideV");
       cell.borders = {
         top: side(work.ownBorders.top, "top", "insideH"),
-        right: side(work.ownBorders.right, "right", "insideV"),
+        right: rtl ? start : end,
         bottom: side(work.ownBorders.bottom, "bottom", "insideH"),
-        left: side(work.ownBorders.left, "left", "insideV"),
+        left: rtl ? end : start,
       };
     }
   }
   return {
     kind: "TABLE",
+    rtl,
     columns: tableColumns(widths, gridColumns),
     rows: workRows.map((row) => row.map((work) => work.cell)),
   };

@@ -931,6 +931,38 @@ describe("tables", () => {
   });
 });
 
+it("begins a table on the right that the file writes from there", async () => {
+  const cells = `<w:tc>${wp("first")}</w:tc><w:tc>${wp("last")}</w:tc>`;
+  const table = (settings: string) =>
+    `<w:tbl><w:tblPr>${settings}<w:tblBorders><w:left w:val="single" w:sz="24"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="1"/><w:gridCol w:w="3"/></w:tblGrid><w:tr>${cells}</w:tr></w:tbl>`;
+  const layout = await layoutOf({
+    body: [
+      table("<w:bidiVisual/>"),
+      table('<w:bidiVisual w:val="0"/>'),
+      table(""),
+    ],
+  });
+  expect(tables(layout).map(({ rtl }) => rtl)).toEqual([true, false, false]);
+  // Its "left" side is where a row begins.
+  const sides = tables(layout).map(({ rows: [row] }) =>
+    row.map(({ borders }) => [borders.left, borders.right]),
+  );
+  expect(sides).toEqual([
+    [
+      ["thin", "thick"],
+      ["none", "thin"],
+    ],
+    [
+      ["thick", "thin"],
+      ["thin", "none"],
+    ],
+    [
+      ["thick", "thin"],
+      ["thin", "none"],
+    ],
+  ]);
+});
+
 it("shows rows and cells of a table that are in content controls", async () => {
   const cell = (text: string) => `<w:tc>${wp(text)}</w:tc>`;
   const control = (inner: string, settings = "") =>

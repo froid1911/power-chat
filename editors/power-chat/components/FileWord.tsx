@@ -234,7 +234,10 @@ const Paragraph = memo(function Paragraph({
 });
 
 const Table = memo(({ table }: { table: DocxTable }) => (
-  <div className="pc-scroll max-w-full overflow-x-auto">
+  <div
+    dir={table.rtl ? "rtl" : undefined}
+    className="pc-scroll max-w-full overflow-x-auto"
+  >
     <table>
       <colgroup>
         {table.columns.map((column, i) => (
@@ -247,6 +250,8 @@ const Table = memo(({ table }: { table: DocxTable }) => (
             {row.map((cell, c) => (
               <td
                 key={c}
+                // Only the columns turn: each paragraph says its own direction.
+                dir={table.rtl ? "ltr" : undefined}
                 colSpan={cell.colSpan > 1 ? cell.colSpan : undefined}
                 rowSpan={cell.rowSpan > 1 ? cell.rowSpan : undefined}
                 style={cellStyle(cell)}
