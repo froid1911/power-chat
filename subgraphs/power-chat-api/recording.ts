@@ -26,6 +26,8 @@ const DAY = 24 * 60 * MINUTE;
 export const MAX_RECORDING_MS = 4 * 60 * MINUTE;
 /** A room this long without anyone ends its recording. */
 export const EMPTY_MS = 90_000;
+/** After an outage of the voice server, apps need up to 30 seconds to be back. */
+export const BACK_MS = 45_000;
 /** Text that isn't there by then is given up, until someone tries again. */
 export const GIVE_UP_MS = DAY;
 /** An answer from the recorder that never came. */
@@ -532,6 +534,9 @@ async function recordPerson(
   }
 }
 
+/** When the voice server last couldn't be asked. */
+const awayAt = new WeakMap<RecordingStore, number>();
+
 /** Starts a file for every microphone that may be recorded and isn't yet. */
 async function recordRoom(
   deps: RecordingDeps,
@@ -543,8 +548,11 @@ async function recordRoom(
   const people = await deps.people(room).catch((error: unknown) => {
     // It ends all the same.
     if (isTooLong) return [];
+    awayAt.set(db, now());
     throw error;
   });
+  const isJustBack = now() - (awayAt.get(db) ?? -Infinity) < BACK_MS;
+  if (people.length === 0 && isJustBack && !isTooLong) return;
   const answers = await answersOf(db, row.id);
   // After an outage they may be others, in a call that began later. Who was
   // asked before may only have lost the connection.

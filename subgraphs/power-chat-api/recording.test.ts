@@ -6,6 +6,7 @@ import { type OpusPacket, writeOpus } from "./ogg.js";
 import type { RecorderFile } from "./recorder.js";
 import {
   answer,
+  BACK_MS,
   deleteRecording,
   dropOrphans,
   EMPTY_MS,
@@ -535,6 +536,54 @@ describe("the end of a recording", () => {
     world.inside[0].joinedAt = world.time / 1000 - 10;
     await step();
     expect((await row())?.state).toBe("RECORDING");
+  });
+
+  it("waits for people to be back after an outage of the voice server", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    const { people } = world.deps;
+    const outage = async () => {
+      world.deps.people = () => Promise.reject(new Error("down"));
+      world.time += EMPTY_MS + 10_000;
+      await step();
+      world.deps.people = people;
+      world.time += 3000;
+    };
+    await outage();
+    const [ann] = world.inside;
+    world.inside = [];
+    await step();
+    expect((await row())?.state).toBe("RECORDING");
+    world.time += 20_000;
+    world.inside = [{ ...ann, joinedAt: world.time / 1000 }];
+    await step();
+    expect((await row())?.state).toBe("RECORDING");
+    // Nobody is back this time: it ends when they were last seen.
+    const seen = new Date(world.time).toISOString();
+    await outage();
+    world.inside = [];
+    await step();
+    world.time += BACK_MS;
+    await step();
+    expect((await row())?.state).not.toBe("RECORDING");
+    expect((await row())?.seen_at).toBe(seen);
+  });
+
+  it("comes at once after an outage when others are there by then", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    const { people } = world.deps;
+    world.deps.people = () => Promise.reject(new Error("down"));
+    world.time += EMPTY_MS + 10_000;
+    await step();
+    world.deps.people = people;
+    world.inside = [];
+    world.enter("dan");
+    world.inside[0].joinedAt = world.time / 1000;
+    await step();
+    expect((await row())?.state).not.toBe("RECORDING");
   });
 
   it("is the moment someone stopped it", async () => {
