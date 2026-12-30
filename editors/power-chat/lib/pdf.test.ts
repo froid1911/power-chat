@@ -112,8 +112,17 @@ it("reads Chinese, Japanese and Korean PDFs, whose signs need a map", async () =
   expect(await said(["GBK-EUC-H"], "GB1", "D6D0")).toBe("中");
   expect(await said(["ETen-B5-H"], "CNS1", "A4A4")).toBe("中");
   expect(await said(["KSCms-UHC-H"], "Korea1", "C7D1")).toBe("한");
-  // Each has what it builds on.
+  expect(await said(["UniJIS2004-UTF16-H"], "Japan1", "65E5672C")).toBe("日本");
+  // It has every one that pdf.js knows, and each has what it builds on.
   const names = Object.keys(MAPS).map((name) => name.replace(".bcmap", ""));
+  const worker = readFileSync(
+    "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+    "utf8",
+  );
+  const [, known] = /BUILT_IN_CMAPS = new Set\(\[([^\]]*)\]/.exec(worker)!;
+  expect(names.toSorted()).toEqual(
+    [...known.matchAll(/"([^"]+)"/g)].map(([, name]) => name).toSorted(),
+  );
   await said(
     names.filter((name) => !name.startsWith("Adobe-")),
     "Japan1",
