@@ -62,6 +62,8 @@ type Pending = {
   /** Being added right now. */
   isTaken?: boolean;
   until: number;
+  /** When it last called to hear whether it is allowed. */
+  seenAt: number | null;
   wake: Set<() => void>;
 };
 
@@ -245,6 +247,8 @@ export class Computers {
     } finally {
       pending.isTaken = false;
     }
+    // It waited for this, so it is on, though its next call is still to come.
+    if (pending.seenAt !== null) this.lineOf(id).seenAt = pending.seenAt;
     this.dismiss(id);
     return this.shown(row, []);
   }
@@ -397,6 +401,7 @@ export class Computers {
       },
       joined: false,
       until: now + CODE_MS,
+      seenAt: null,
       wake: new Set(),
     });
     return { computerId: id, chat: state.name, bot: of.botName, owner };
@@ -456,9 +461,11 @@ export class Computers {
   /** The answer to a call before "Allow", held like the others. */
   private async untilAllowed(
     header: string | null,
-    { wake }: Pending,
+    waiting: Pending,
     signal?: AbortSignal,
   ) {
+    const { wake } = waiting;
+    waiting.seenAt = this.deps.now();
     await new Promise<void>((resolve) => {
       const end = () => {
         clearTimeout(timer);

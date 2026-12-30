@@ -81,6 +81,8 @@ describe("linking a computer", () => {
     w.bots.computers.times.hold = 5_000;
     const held = w.call("computers/wait", waiting, who);
     await w.bots.computers.allow(w.by("ann"), id, true);
+    // It waited for the yes, so it is on before it calls again.
+    expect(await mine()).toMatchObject([{ id, isWaiting: false, isOn: true }]);
     expect((await held).body).toEqual({ allowed: true, do: [] });
     w.bots.computers.times.hold = 10;
     await w.call("computers/wait", waiting, who);
@@ -112,6 +114,8 @@ describe("linking a computer", () => {
       expect(await failure(computers.remove(other, id))).not.toBeNull();
     }
     await computers.allow(w.by("ann"), id, true);
+    // It never called to hear the yes.
+    expect(await computers.list(w.by("ann"))).toMatchObject([{ isOn: false }]);
     expect(await failure(computers.remove(w.by("olga"), id))).toBe(
       "You have no such computer any more.",
     );
