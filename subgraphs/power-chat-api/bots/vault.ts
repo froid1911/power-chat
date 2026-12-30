@@ -180,6 +180,13 @@ export async function searched(
 // ── links ─────────────────────────────────────────────────────────────────
 
 const AGAINST = new Set(["CONTRADICTS", "SUPERSEDES"]);
+/** `INVOLVES` leads from a tension to the notes that clash. */
+const speaksAgainst = ({ linkType }: Pick<Edge, "linkType">) =>
+  AGAINST.has(linkType ?? "") || linkType === "INVOLVES";
+const againstFirst = <T extends Pick<Edge, "linkType">>(links: readonly T[]) =>
+  [...links].sort(
+    (a, b) => Number(speaksAgainst(b)) - Number(speaksAgainst(a)),
+  );
 const said = (linkType: string | null) =>
   (linkType ?? "RELATES_TO").toLowerCase().replace(/_/g, " ");
 
@@ -200,11 +207,13 @@ async function linksOf(
     ),
   );
   const ends = ids.flatMap((_, at) => [
-    ...ahead[at].map((edge) => edge.targetDocumentId),
-    ...back[at].map((edge) => edge.sourceDocumentId),
+    ...ahead[at].map((edge) => ({ ...edge, end: edge.targetDocumentId })),
+    ...back[at].map((edge) => ({ ...edge, end: edge.sourceDocumentId })),
   ]);
+  // One note with very many links mustn't hide what speaks against another.
+  const wanted = new Set(againstFirst(ends).map(({ end }) => end));
   const others = new Map(
-    (await notesOf(ask, line, [...new Set(ends)].slice(0, 200))).map(
+    (await notesOf(ask, line, [...wanted].slice(0, 200))).map(
       (doc) => [doc.documentId, doc] as const,
     ),
   );
@@ -260,9 +269,17 @@ export async function noteWithLinks(
   return { note, links: onePerNote(links).slice(0, MOST_LINKS) };
 }
 
-const onePerNote = (links: readonly Linked[]): Linked[] => [
-  ...new Map(links.map((link) => [link.doc.documentId, link])).values(),
-];
+/** Of several links to a note, the one that says the most about it. */
+function onePerNote(
+  links: ReadonlyArray<Linked & Pick<Edge, "linkType">>,
+): Linked[] {
+  const notes = new Map<string, Linked>();
+  for (const link of againstFirst(links)) {
+    const { documentId } = link.doc;
+    if (!notes.has(documentId)) notes.set(documentId, link);
+  }
+  return [...notes.values()];
+}
 
 // ── what is new ───────────────────────────────────────────────────────────
 

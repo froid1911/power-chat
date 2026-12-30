@@ -110,6 +110,62 @@ describe("a vault", () => {
     );
   });
 
+  it("tells what is contested, however many links another note has", async () => {
+    const chat = await ready();
+    const many = Array.from({ length: 250 }, (_, at) => `note-${at}`);
+    chat.vault.notes.unshift({
+      id: "note-map",
+      title: "All about how to apply at Orvane",
+      text: "",
+      links: many.map((to) => ({ to, type: "RELATES_TO" })),
+    });
+    chat.vault.notes.push(
+      ...many.map((id) => ({ id, title: id, text: "", hidden: true })),
+      {
+        id: "note-clash",
+        title: "Three or four?",
+        text: "",
+        type: "bai/tension",
+        status: "OPEN",
+        hidden: true,
+        links: [{ to: "note-four", type: "INVOLVES" }],
+      },
+    );
+    const found = await chat.tool("search_vault", {
+      query: "apply Orvane",
+      vault: "Team vault",
+    });
+    const [map, three, four] = rowsIn(found);
+    expect(map.contestedBy).toBeUndefined();
+    expect(three.contestedBy).toMatchObject([{ how: "it contradicts this" }]);
+    expect(four.contestedBy).toMatchObject([
+      { how: "this contradicts it" },
+      { title: "Three or four?" },
+    ]);
+  });
+
+  it("says that two notes disagree, also if they are linked in another way", async () => {
+    const chat = await ready();
+    chat.vault.notes[0].links = [{ to: "note-four", type: "RELATES_TO" }];
+    let notes: unknown[] = [];
+    await chat.answer(async ({ call }) => {
+      await call("search_vault", {
+        query: "apply Orvane",
+        vault: "Team vault",
+      });
+      notes = [
+        ...rowsIn(await call("read_note", { id: "d1" })),
+        ...rowsIn(await call("read_note", { id: "d2" })),
+      ];
+      return said("Yes");
+    });
+    const why = "Three tries or four";
+    expect(notes).toMatchObject([
+      { links: [{ id: "d2", how: "it contradicts this", why }] },
+      { links: [{ id: "d1", how: "this contradicts it", why }] },
+    ]);
+  });
+
   it("is searched by words when its model is away", async () => {
     const chat = await ready();
     chat.apps.byMeaning = false;
