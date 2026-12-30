@@ -198,7 +198,18 @@ function Microphone({ devices, refresh }: Devices) {
   // Once the browser allows it, the level moves as soon as one looks.
   const active = (asked > 0 || named) && !checking;
   const live = checking && !!mic;
-  useEffect(() => () => cancel.current?.(), [id, echo, gain, noise]);
+  useEffect(
+    () => () => {
+      cancel.current?.();
+      // One that failed has ended already, and would leave its words here.
+      show("");
+    },
+    [id, echo, gain, noise],
+  );
+  // What went wrong since says more than an earlier test.
+  useEffect(() => {
+    if (problem || micProblem) show("");
+  }, [problem, micProblem]);
   useEffect(() => {
     if (checking) ask(0);
   }, [checking]);
