@@ -285,6 +285,8 @@ export class Keeping {
         ...{ address_sealed: "", host: "", secret_sealed: null },
         ...this.newAnswers(webhookId),
         ...{ scopes: "[]", paused: true },
+        // Without its host, one that 1.18 gave an address would be pulled.
+        ...(!isPulled(row) && { via: "PUSH" as const }),
       };
       const now = this.deps.now();
       await changeWay(db, webhookId, wiped, ANOTHER_OWNER, now);

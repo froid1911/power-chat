@@ -202,6 +202,16 @@ describe("taking over", () => {
     expect(world.to.bodies().at(-1)).toMatchObject({ text: "three" });
   });
 
+  it("leaves one that is sent to a pushed one, also with what 1.18 left", async () => {
+    const world = await withKey({ via: "PUSH" });
+    const db = await world.db();
+    await db.updateTable("outgoing_webhooks").set({ via: "PULL" }).execute();
+    world.inChat(actions.unassignRole({ memberId: ANN, roleId: "admin" }));
+    expect(await act(world, "TakeOver", BOB)).toMatchObject({
+      ...{ madeBy: BOB, via: "PUSH", host: "" },
+    });
+  });
+
   it.each([
     ["left", (w: WithKey) => w.inChat(actions.removeMember({ id: ANN }))],
     ["was banned", (w: WithKey) => w.world.banned.add(ANN)],
