@@ -32,7 +32,7 @@ export function MemberChecklist({
         {shown.length === 0 && (
           <li className="px-3 py-3 text-[13px] text-[var(--pc-text-3)]">
             {members.length === 0
-              ? "No one else is on this server yet."
+              ? "There is no one else to choose yet."
               : "No one by that name."}
           </li>
         )}
