@@ -272,6 +272,25 @@ describe("a page", () => {
     }
   });
 
+  it("that says nothing but its name has none in any country", async () => {
+    const shows = async (host: string, title: string) =>
+      (await look(
+        `https://${host}/`,
+        web({ [`https://${host}/`]: head(title) }),
+      )) !== null;
+    for (const host of [
+      "example.com",
+      "www.example.co.uk",
+      "app.example.com.au",
+      "example.org",
+    ]) {
+      expect(await shows(host, "Example"), host).toBe(false);
+      expect(await shows(host, "Example prices"), host).toBe(true);
+    }
+    expect(await shows("docs.example.com", "Docs")).toBe(true);
+    expect(await shows("www.co.uk", "Co")).toBe(false);
+  });
+
   it("that isn't there has none, and one that fails is no answer", async () => {
     const answers = (status: number) =>
       look(

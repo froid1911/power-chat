@@ -290,6 +290,12 @@ function fileNameIn(url: URL): string {
   }
 }
 
+/** Endings of two parts, such as .co.uk: what stands before is the name. */
+const TWO_PARTS = /\.(?:ac|co|com|edu|gob|gov|gv|ne|net|or|org)\.[a-z]{2}$/;
+
+const siteNameIn = (host: string) =>
+  TWO_PARTS.test(host) ? host.split(".").at(-3) : host.split(".").at(-2);
+
 async function page(sources: Sources, link: string): Promise<Preview | null> {
   const got = await sources.get(link, {
     accept: "text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.5",
@@ -325,7 +331,7 @@ async function page(sources: Sources, link: string): Promise<Preview | null> {
   // Only its own name: such a page tells nothing to someone who doesn't
   // open it, as where one has to sign in.
   const name = said.title?.toLowerCase();
-  const names = [host, host.split(".").at(-2), said.site?.toLowerCase()];
+  const names = [host, siteNameIn(host), said.site?.toLowerCase()];
   if (!said.text && !picture && (!name || names.includes(name))) return null;
   return {
     ...NO_PREVIEW,
