@@ -89,6 +89,8 @@ export function GifPicker({
       });
     return () => {
       live = false;
+      // Asked for again, it gets another try.
+      setFailure(null);
     };
   }, [api, serverId, term]);
 
