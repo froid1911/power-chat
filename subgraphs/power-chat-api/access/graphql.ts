@@ -84,10 +84,8 @@ export const accessEntries = (schema: Schema): Entries => [
         actor,
         userId,
         args.reason ?? "",
+        args.keepGuestsOut ?? false,
       );
-      if (args.keepGuestsOut) {
-        await subgraph.bans.setGuests(args.serverId, false);
-      }
       return true;
     },
   }),

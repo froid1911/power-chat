@@ -174,6 +174,7 @@ export class Bans {
     actor: string,
     userId: string,
     reason: string,
+    keepGuestsOut = false,
   ): Promise<void> {
     if (userId === actor) throw new GraphQLError("You can't ban yourself.");
     await this.deps.standing.noteWritersOf(serverId);
@@ -243,6 +244,8 @@ export class Bans {
       await this.deps.standing.standingChanged(serverId, userId, true);
     });
     await this.deps.standing.mirrorTheirs(userId);
+    // Also when they are still listed: they could come back as a guest.
+    if (keepGuestsOut) await this.setGuests(serverId, false);
     if (stillListed) {
       throw new GraphQLError(
         `They are banned and can't use the chat any more, but couldn't be taken off its members. Ban them once more to try again.`,

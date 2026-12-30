@@ -1492,6 +1492,21 @@ describe("when a part of it fails", () => {
     });
   });
 
+  it("keeps guests out as asked though the member can't be taken off", async () => {
+    quiet();
+    const world = await setUp();
+    world.execute.mockRejectedValueOnce(new Error("no space left"));
+    await expect(
+      call(world, "powerChatBan", ANN, {
+        serverId: "team",
+        actorId: ANN,
+        userId: CLEO,
+        keepGuestsOut: true,
+      }),
+    ).rejects.toMatchObject({ extensions: { code: "STILL_LISTED" } });
+    expect(await moderation(world)).toMatchObject({ guests: false });
+  });
+
   it("takes the drive access away at the second try", async () => {
     const world = await setUp();
     world.grants.revokePermission.mockRejectedValueOnce(new Error("busy"));
