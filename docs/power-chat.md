@@ -304,12 +304,12 @@ The chat opens where its person left it: in the channel, or in the direct conver
 - **Nothing is joined.** A voice room shows with its Join button, a conversation with a call that runs offers to join it.
 - **At the newest message.** What opens counts as read, as when it is opened by hand. Text that was begun and not sent is kept until the browser is closed, not longer.
 
-**The installed app** opens on the page of Connect where one was last: the same drive or document, in whichever app that was (`editors/power-chat/lib/last-page.ts`). The manifest's `start_url` is still Connect's home page. The package loads before Connect makes its router, and by then has put the kept address in place of the home page's.
+**The installed app** opens on the page of Connect where one was last: the same drive or document, in whichever app that was (`editors/power-chat/lib/last-page.ts`). The manifest's `start_url` is still Connect's home page. The package loads before Connect makes its router, and by then has put the kept address into the history, above the home page: "back" leads there, as it does when the app is opened by hand.
 
 - **Only from the icon.** A link, a notification or a shared address opens what it says, a reload stays where it is, and in a browser tab nothing happens. Whoever was on the home page last, in the settings or on another page outside the drives, starts at home.
 - **Only the path is kept,** in the browser, each time the page moves. What an app keeps behind the `?` or `#` of its address isn't: it may be an invitation.
 - **It belongs to one person.** Signing out forgets it, and somebody else who signs in starts at home. It gives no rights.
-- **A drive that is gone** from the device's list leads home, a document that is gone to its drive. If Connect refuses the drive only after it opened, the app goes home by itself a few seconds later. Neither is tried again.
+- **A drive that is gone** from the device's list leads home, a document that is gone to its drive. If Connect is refused the drive in the first minute, the app asks the Switchboard for it with a fresh pass. When that says no three times, it goes home by itself, a few seconds later. Neither is tried again. A refusal that passes, a sign-in that can't be checked and a lost connection send nobody away.
 - **Drives that a Connect lists only after its start,** because they stay on their Switchboard (`router` mode), aren't opened again: there the app starts at home.
 
 ## On a phone

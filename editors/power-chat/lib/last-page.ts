@@ -5,7 +5,7 @@
  * its router. Only the path is kept: a query may hold an invitation or a call.
  */
 import { drivePathOf } from "./push.js";
-import { type RefusedSync, shutOut } from "./unlock.js";
+import { mayRead, type RefusedSync, refusedAt } from "./unlock.js";
 
 const KEY = "workos:last-page:";
 /** Not "fullscreen": a browser's tab can be that too. */
@@ -13,10 +13,12 @@ const OWN_WINDOW =
   "(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)";
 /** By then Connect knows whether the drive is refused. */
 const WATCH_MS = 60_000;
-const LOOK_MS = 1_000;
+const LOOK_MS = 2_000;
+/** The Switchboard says "Forbidden" too while it can't look a drive up. */
+const LASTING = 3;
 
 /** The place, and whose it is: a person's address, or "" for a guest. */
-type Kept = { who: string; drive: string; slug?: string | null; path: string };
+type Kept = { who: string; drive: string; path: string };
 
 /** The parts of Connect's page state that are read here. */
 type Connect = {
@@ -65,8 +67,15 @@ export function openLastPage(): void {
     path.startsWith(home()) &&
     /^d\/[^/]+(\/[^/]+)?\/?$/.test(path.slice(home().length));
   const who = () => page.ph?.renown?.user?.address?.toLowerCase() ?? "";
-  const driveOf = (id: string) =>
-    page.ph?.drives?.find(({ header }) => header.id === id)?.header;
+  /** Whether Connect lists that drive, and still finds it by this address. */
+  const isThere = ({ drive, path }: Kept) => {
+    const [, name = ""] = path.slice(home().length).split("/");
+    const ref = decodeURIComponent(name);
+    return page.ph?.drives?.some(
+      ({ header: { id, slug } }) =>
+        id === drive && (ref === slug || ref.endsWith(id)),
+    );
+  };
 
   const read = (): Kept | null => {
     try {
@@ -98,30 +107,40 @@ export function openLastPage(): void {
     if (!page.ph?.navigation || path === found) return;
     found = null;
     const drive = page.ph.selectedDriveId;
-    write(
-      drive && isKeepable(path)
-        ? { who: who(), drive, slug: driveOf(drive)?.slug, path }
-        : null,
-    );
+    write(drive && isKeepable(path) ? { who: who(), drive, path } : null);
   };
 
   /** Home again if the drive turns out to be closed to them, and not there next time. */
-  const watch = ({ drive, path }: Kept) => {
+  const watch = ({ who: whose, drive, path }: Kept) => {
     const until = Date.now() + WATCH_MS;
-    const timer = setInterval(() => {
-      if (
-        Date.now() > until ||
-        drivePathOf(location.pathname) !== drivePathOf(path)
-      ) {
-        clearInterval(timer);
-        return;
-      }
-      const sync =
-        page.ph?.reactorClientModule?.reactorModule?.syncModule?.syncManager;
-      if (!page.ph?.navigation || !sync || !shutOut(sync, drive)) return;
+    let asking = false;
+    let refused = 0;
+    const isOver = () =>
+      Date.now() > until ||
+      who() !== whose ||
+      drivePathOf(location.pathname) !== drivePathOf(path);
+    const look = async () => {
+      const { navigation, reactorClientModule } = page.ph ?? {};
+      const sync = reactorClientModule?.reactorModule?.syncModule?.syncManager;
+      const url = sync && refusedAt(sync, drive);
+      if (!navigation || !url) return;
+      // Connect's own count tells nothing: a refusal may pass, and a sync that
+      // is paused is refused only once.
+      const may = await mayRead(url, drive, !whose);
+      if (may) clearInterval(timer);
+      if (may !== false || ++refused < LASTING || isOver()) return;
       clearInterval(timer);
       write(null);
-      page.ph.navigation.open(undefined, { replace: true });
+      navigation.open(undefined, { replace: true });
+    };
+    const timer = setInterval(() => {
+      if (isOver()) clearInterval(timer);
+      else if (!asking) {
+        asking = true;
+        void look()
+          .catch(() => {}) // No connection: asked again.
+          .finally(() => (asking = false));
+      }
     }, LOOK_MS);
   };
 
@@ -132,13 +151,12 @@ export function openLastPage(): void {
     const isHome = [home(), home().slice(0, -1)].includes(location.pathname);
     const kept = read();
     if (page.ph.navigation || !isHome || !kept || kept.who !== who()) return;
-    const drive = driveOf(kept.drive);
-    // With another slug the address may lead nowhere.
-    if (!drive || (drive.slug ?? null) !== (kept.slug ?? null)) {
+    if (!isThere(kept)) {
       write(null);
       return;
     }
-    page.history.replaceState(page.history.state, "", kept.path);
+    // Above the home page, so that "back" leads there as ever.
+    page.history.pushState(null, "", kept.path);
     watch(kept);
   });
   page.addEventListener("ph:selectedDriveIdUpdated", moved);

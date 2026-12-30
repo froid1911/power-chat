@@ -23,7 +23,7 @@ import { voice } from "./voice.js";
 type Sync = NonNullable<ReturnType<typeof useSync>>;
 type Deps = {
   /** The Switchboard gives this person the drive now. */
-  mayRead: (url: string, driveId: string) => Promise<boolean>;
+  mayRead: (url: string, driveId: string) => Promise<boolean | null>;
   /** Something would be lost with the page. */
   busy: () => boolean;
   storage: () => Pick<Storage, "getItem" | "setItem">;
@@ -35,8 +35,6 @@ const LOOK_MS = 2000;
 const MAX_AN_HOUR = 3;
 const HOUR = 60 * 60_000;
 const KEY = "power-chat:unlocked";
-/** So many refusals in a row, and Connect shows its card. */
-const LASTING = 3;
 
 export type RefusedSync = Pick<Sync, "list">;
 
@@ -47,13 +45,7 @@ function refusalsOf(sync: RefusedSync, driveId: string) {
       channel.getConnectionState();
     const { url } = meta.channelConfig.parameters;
     return state === "error" && requiresAuth && typeof url === "string"
-      ? [
-          {
-            url,
-            triesAgain: authRefusalCount !== undefined,
-            times: authRefusalCount ?? LASTING,
-          },
-        ]
+      ? [{ url, triesAgain: authRefusalCount !== undefined }]
       : [];
   });
 }
@@ -62,11 +54,7 @@ function refusalsOf(sync: RefusedSync, driveId: string) {
 export const refusedAt = (sync: RefusedSync, driveId: string): string | null =>
   refusalsOf(sync, driveId).at(0)?.url ?? null;
 
-/** Whether Connect shows its card instead of the drive. */
-export const shutOut = (sync: RefusedSync, driveId: string): boolean =>
-  refusalsOf(sync, driveId).some(({ times }) => times >= LASTING);
-
-/** Where to ask for it, if Connect has given up. */
+/** The same, where Connect has given up. */
 const givenUpAt = (sync: RefusedSync, driveId: string): string | null =>
   refusalsOf(sync, driveId).find(({ triesAgain }) => !triesAgain)?.url ?? null;
 
@@ -98,29 +86,44 @@ export function createUnlock({ mayRead, busy, storage, reload }: Deps) {
   };
 }
 
+/**
+ * Whether the Switchboard gives this person the drive, asked with a fresh pass.
+ * Null if that can't be told: trouble with the sign-in isn't a lost right.
+ */
+export async function mayRead(
+  url: string,
+  driveId: string,
+  asGuest = false,
+): Promise<boolean | null> {
+  const token = await ambientRenownTokenProvider();
+  if (!token && !asGuest) return null;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      query: "query($id:String!){ document(idOrSlug:$id){ document { id } } }",
+      variables: { id: driveId },
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (response.status === 403 || (asGuest && response.status === 401))
+    return false;
+  if (!response.ok) return null;
+  const { data, errors } = (await response.json()) as {
+    data?: { document?: { document?: { id?: string } } } | null;
+    errors?: { extensions?: { code?: string } }[];
+  };
+  if (data?.document?.document?.id === driveId) return true;
+  return errors?.some(({ extensions }) => extensions?.code === "FORBIDDEN")
+    ? false
+    : null;
+}
+
 const unlock = createUnlock({
-  mayRead: async (url, driveId) => {
-    const token = await ambientRenownTokenProvider();
-    if (!token) return false;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        query:
-          "query($id:String!){ document(idOrSlug:$id){ document { id } } }",
-        variables: { id: driveId },
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) return false;
-    const { data } = (await response.json()) as {
-      data?: { document?: { document?: { id?: string } } } | null;
-    };
-    return data?.document?.document?.id === driveId;
-  },
+  mayRead,
   // A call goes on while the card is up.
   busy: () => voice.get().phase !== "idle",
   storage: () => sessionStorage,

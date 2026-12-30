@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openLastPage } from "./last-page.js";
 
+vi.mock("@powerhousedao/reactor-browser", async (original) => ({
+  ...(await original<object>()),
+  ambientRenownTokenProvider: async () =>
+    phone.user.address && `pass of ${phone.user.address}`,
+}));
+
 const ADA = "0xAda";
 const BOB = "0xB0b";
 const drive = (id: string, slug?: string) => ({ header: { id, slug } });
@@ -16,8 +22,8 @@ function device() {
     stored,
     user,
     drives: [drive("chat"), drive("plans")],
-    /** How often Connect was refused each drive in a row. */
-    refused: {} as Record<string, number>,
+    /** How often Connect was refused each drive in a row; an old one doesn't count. */
+    refused: {} as Record<string, number | undefined>,
     setItem,
     storage: {
       getItem: (key: string) => stored.get(key) ?? null,
@@ -48,7 +54,9 @@ function start(
     ph[key] = value;
     page.dispatchEvent(new Event(`ph:${key}Updated`));
   };
-  const replaceState = vi.fn((_state: unknown, _: string, to: string) => {
+  const below: string[] = [];
+  const pushState = vi.fn((_state: unknown, _: string, to: string) => {
+    below.push(location.href);
     location.href = new URL(to, location).href;
   });
   vi.stubGlobal(
@@ -56,7 +64,7 @@ function start(
     Object.assign(page, {
       ph,
       location,
-      history: { state: null, replaceState },
+      history: { state: null, pushState },
       localStorage: on.storage,
       navigator: iPhone ? { standalone: true } : {},
       matchMedia: (query: string) => ({
@@ -81,12 +89,12 @@ function start(
   const first = location.pathname + location.search + location.hash;
 
   /** Somebody goes there, and Connect opens it. */
-  const go = (to: string) => {
+  const go = (to: string, driveId?: string) => {
     location.href = new URL(to, location).href;
     const [, id, node] =
       /\/d\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname) ?? [];
     for (const [key, value] of [
-      ["selectedDriveId", id],
+      ["selectedDriveId", driveId ?? id],
       ["selectedNodeId", node],
     ] as const)
       if (ph[key] !== value) set(key, value);
@@ -119,7 +127,13 @@ function start(
     /** The address that Connect's router begins with. */
     first,
     go,
-    replaceState,
+    pushState,
+    /** The phone's button, with nothing open over the page. False: it leaves the app. */
+    back() {
+      const to = below.pop();
+      if (to !== undefined) go(to);
+      return to !== undefined;
+    },
     address: () => location.pathname,
     /** Somebody signs in or out without leaving the page. */
     become(address?: string) {
@@ -129,9 +143,27 @@ function start(
   };
 }
 
+/** What the Switchboard answers who asks for the chat's drive. */
+const GIVEN = () =>
+  Response.json({ data: { document: { document: { id: "chat" } } } });
+const FORBIDDEN = () =>
+  Response.json({
+    data: null,
+    errors: [{ message: "Forbidden", extensions: { code: "FORBIDDEN" } }],
+  });
+const server =
+  vi.fn<
+    (
+      url: string,
+      init: { headers: Record<string, string> },
+    ) => Promise<Response>
+  >();
+
 let phone: Device;
 beforeEach(() => {
   vi.useFakeTimers();
+  server.mockReset().mockImplementation(async () => GIVEN());
+  vi.stubGlobal("fetch", server);
   phone = device();
   phone.user.address = ADA;
 });
@@ -149,7 +181,23 @@ describe("the installed app, started from its icon", () => {
     before.go("/d/plans/roadmap-1");
     const after = start(phone);
     expect(after.first).toBe("/d/plans/roadmap-1");
-    expect(after.replaceState).toHaveBeenCalledTimes(1);
+    expect(after.pushState).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes back to the home page from there, and starts there then", () => {
+    start(phone).go("/d/chat");
+    const app = start(phone);
+    expect(app.back()).toBe(true);
+    expect(app.address()).toBe("/");
+    expect(start(phone).first).toBe("/");
+  });
+
+  it("opens a drive that was just made, before Connect listed it", () => {
+    start(phone).go("/d/talk", "made-1");
+    phone.drives.push(drive("made-1", "talk"));
+    expect(start(phone).first).toBe("/d/talk");
+    start(phone).go("/d/made-1");
+    expect(start(phone).first).toBe("/d/made-1");
   });
 
   it("opens there on an iPhone, and under another base path", () => {
@@ -214,9 +262,9 @@ describe("everything else opens as before", () => {
     ["a tab that fills the screen", { mode: "fullscreen" }],
     ["our own way home", { referrer: "https://connect.example/d/chat" }],
   ])("%s", (_, how) => {
-    const { first, replaceState } = start(phone, how);
+    const { first, pushState } = start(phone, how);
     expect(first).toBe("at" in how ? how.at : "/");
-    expect(replaceState).not.toHaveBeenCalled();
+    expect(pushState).not.toHaveBeenCalled();
   });
 
   it("the return from signing in", () => {
@@ -259,31 +307,87 @@ describe("a place that can't be opened", () => {
   });
 
   it("starts at home when the drive has another address now", () => {
-    start(phone).go("/d/chat");
     phone.drives = [drive("chat", "talk")];
+    start(phone).go("/d/talk", "chat");
+    expect(start(phone).first).toBe("/d/talk");
+    phone.drives = [drive("chat", "team")];
     expect(start(phone).first).toBe("/");
   });
 
-  it("goes home when Connect refuses the drive for good, and doesn't try again", () => {
+  // A sync that is paused is refused once, and doesn't try again.
+  it.each([1, 3, undefined])(
+    "goes home from a drive they lost, and doesn't try again (refused: %s)",
+    async (times) => {
+      start(phone).go("/d/chat");
+      const app = start(phone);
+      phone.refused.chat = times;
+      server.mockImplementation(async () => FORBIDDEN());
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(app.address()).toBe("/");
+      expect(server.mock.calls[0][1].headers.authorization).toBe(
+        `Bearer pass of ${ADA}`,
+      );
+      phone.refused = {};
+      expect(start(phone).first).toBe("/");
+    },
+  );
+
+  it("goes home from a drive that is closed to guests now", async () => {
+    phone.user.address = undefined;
     start(phone).go("/d/chat");
     const app = start(phone);
     phone.refused.chat = 1;
-    vi.advanceTimersByTime(5_000);
-    expect(app.address()).toBe("/d/chat");
-    phone.refused.chat = 3;
-    vi.advanceTimersByTime(1_000);
+    server.mockImplementation(async () => new Response("{}", { status: 401 }));
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(app.address()).toBe("/");
     expect(start(phone).first).toBe("/");
   });
 
-  it("leaves alone who opened such a drive by hand", () => {
+  it.each([
+    ["the Switchboard gives them the drive", async () => GIVEN()],
+    [
+      "it can't check the sign-in",
+      async () => new Response("{}", { status: 401 }),
+    ],
+    ["it is down", async () => new Response("", { status: 503 })],
+    ["there is no connection", () => Promise.reject(new Error("offline"))],
+  ])("stays, although Connect was refused, while %s", async (_, answer) => {
+    start(phone).go("/d/chat");
+    const app = start(phone);
+    phone.refused.chat = 3;
+    server.mockImplementation(answer);
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(server).toHaveBeenCalled();
+    expect(app.address()).toBe("/d/chat");
+    expect(start(phone).first).toBe("/d/chat");
+  });
+
+  it("stays when a refusal passes, and asks no more then", async () => {
+    start(phone).go("/d/chat");
+    const app = start(phone);
+    phone.refused.chat = 1;
+    server.mockImplementationOnce(async () => FORBIDDEN());
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(app.address()).toBe("/d/chat");
+    expect(server).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing while all is well", async () => {
+    start(phone).go("/d/chat");
+    start(phone);
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(server).not.toHaveBeenCalled();
+  });
+
+  it("leaves alone who opened such a drive by hand", async () => {
     start(phone).go("/d/chat");
     const app = start(phone);
     app.go("/");
-    vi.advanceTimersByTime(1_000);
+    await vi.advanceTimersByTimeAsync(2_000);
     phone.refused.chat = 3;
+    server.mockImplementation(async () => FORBIDDEN());
     app.go("/d/chat");
-    vi.advanceTimersByTime(5_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(app.address()).toBe("/d/chat");
   });
 
