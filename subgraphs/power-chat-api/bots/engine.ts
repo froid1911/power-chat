@@ -56,6 +56,7 @@ import {
   isDirect,
 } from "./job.js";
 import type { Changes } from "./changes.js";
+import type { BotChangeRow } from "./changes-store.js";
 import type { Jobs } from "./jobs.js";
 import type { EventWork, LastTime, StandingJob, Task, Work } from "./kinds.js";
 import { LongWork, NOT_OPEN, take } from "./long-work.js";
@@ -291,7 +292,7 @@ export class Engine {
     >,
     private readonly changes: () => Pick<
       Changes,
-      "propose" | "withdraw" | "goAhead" | "stands"
+      "propose" | "replace" | "withdraw" | "goAhead" | "stands"
     >,
     private readonly computers: Pick<
       Computers,
@@ -1989,9 +1990,10 @@ export class Engine {
       });
     }
     const asker = { id: job.row.asker_id, name: job.row.asker_name };
+    let older: BotChangeRow[] = [];
     if (job.scene) {
       const { row, place } = job.scene;
-      await this.changes().propose(changes, {
+      older = await this.changes().propose(changes, {
         bot: row,
         placeId: job.row.place_id,
         channelId: place.channelId,
@@ -2002,6 +2004,7 @@ export class Engine {
     const said = await this.say(job, { content: written.content, files }, true);
     // Only what everybody can see a card of may happen.
     if (said !== "CLOSED" && said.result === "ANSWERED") {
+      await this.changes().replace(older);
       this.changes().goAhead(changes, asker.id);
     } else await this.changes().withdraw(changes);
     return said === "CLOSED" ? this.shut(job) : said;

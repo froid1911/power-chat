@@ -188,7 +188,10 @@ export class Changes {
 
   // ── what a bot proposes ─────────────────────────────────────────────────
 
-  /** Keeps what goes out as cards with a message, until somebody decides. */
+  /**
+   * Keeps what goes out as cards with a message, until somebody decides. Gives
+   * the open cards that these are to replace once the message is there.
+   */
   async propose(
     drafts: readonly Draft[],
     of: {
@@ -198,10 +201,11 @@ export class Changes {
       messageId: string;
       asker: { id: string; name: string };
     },
-  ): Promise<void> {
-    if (drafts.length === 0) return;
+  ): Promise<BotChangeRow[]> {
+    if (drafts.length === 0) return [];
     // It is posted already, as after a restart, and its cards are others.
-    if ((await this.deps.find([of.messageId])).length > 0) return;
+    if ((await this.deps.find([of.messageId])).length > 0) return [];
+    const older: BotChangeRow[] = [];
     const db = await this.deps.db();
     const now = this.deps.now();
     for (const {
@@ -251,11 +255,20 @@ export class Changes {
       for (const other of await waitingIn(db, row)) {
         if (other.id === id || other.drive_id !== driveId) continue;
         if (other.name !== row.name || other.title !== row.title) continue;
-        const result = "There is a newer proposal.";
-        await this.end(other, "EXPIRED", { result }, ["PROPOSED"]);
+        older.push(other);
       }
       await addChange(db, row);
     }
+    return older;
+  }
+
+  /** The message with the newer ones is there. It never fails. */
+  replace(older: readonly BotChangeRow[]): Promise<void> {
+    return this.aside("replacing a bot's changes", async () => {
+      const result = "There is a newer proposal.";
+      for (const row of older)
+        await this.end(row, "EXPIRED", { result }, ["PROPOSED"]);
+    });
   }
 
   /** Its message never came: nobody can have seen these. */

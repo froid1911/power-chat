@@ -1182,6 +1182,42 @@ describe("once and no more", () => {
   });
 });
 
+describe("a change that is proposed once more", () => {
+  it("takes the place of the earlier card", async () => {
+    const w = await setUp();
+    const first = await w.proposed();
+    w.changesTold.length = 0;
+    const second = await w.proposed();
+    expect(await w.see(first)).toMatchObject({
+      state: "EXPIRED",
+      result: "There is a newer proposal.",
+    });
+    expect(w.changesTold).toEqual([first]);
+    expect(await w.see(second)).toMatchObject({ state: "PROPOSED" });
+  });
+
+  it("leaves the earlier card open when its answer isn't posted", async () => {
+    const w = await setUp();
+    const first = await w.proposed();
+    const think = w.world.think;
+    const { readers } = w.vault;
+    w.world.think = async (options) => {
+      const result = await think(options);
+      w.vault.readers = new Set(["ann"]);
+      return result;
+    };
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    w.vault.readers = readers;
+    expect(w.idsIn()).toEqual([first]);
+    expect(await w.see(first, "cleo")).toMatchObject({
+      state: "PROPOSED",
+      result: null,
+      mayDecide: true,
+    });
+    expect(await w.decide(first)).toMatchObject({ state: "DONE" });
+  });
+});
+
 describe("what needs a signature", () => {
   const member = "0x" + "a".repeat(40);
   const action = {
