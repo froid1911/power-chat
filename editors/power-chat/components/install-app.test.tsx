@@ -38,6 +38,8 @@ const open = async (
     notified = false,
     /** The browser has `navigator.install()`, and the manifest an id. */
     installs = false,
+    /** The manifest is still on its way. */
+    slow = false,
   } = {},
 ) => {
   vi.resetModules();
@@ -55,17 +57,15 @@ const open = async (
   });
   vi.stubGlobal("document", {
     title: "Team · Connect",
-    activeElement: null,
+    ...{ activeElement: null, body: {} },
     querySelector: () => ({ href: "https://c/manifest.webmanifest" }),
   });
+  const manifest = { short_name: "WorkOS", id: installs ? "/" : undefined };
+  let answer = () => {};
+  const answered = new Promise<void>((done) => (answer = done));
+  if (!slow) answer();
   vi.stubGlobal("fetch", () =>
-    Promise.resolve({
-      json: () =>
-        Promise.resolve({
-          short_name: "WorkOS",
-          id: installs ? "/" : undefined,
-        }),
-    }),
+    answered.then(() => ({ json: () => Promise.resolve(manifest) })),
   );
   const { keepInstallOffer } = await import("../lib/install-offer.js");
   keepInstallOffer();
@@ -80,12 +80,14 @@ const open = async (
   if (offered) offer("accepted");
   const { InstallAsk, InstallField, useAppHere } =
     await import("./InstallApp.js");
-  const show = async (component: unknown) => {
-    const view = draw(component, {});
-    await settled();
+  const said = { focus: vi.fn() };
+  /** As it first shows, before anything answered. */
+  const look = (component: unknown) => {
+    const view = draw(component, {}, () => ({ querySelector: () => said }));
     const part = (name: string) =>
       view.find((each) => nameOf(each) === name)?.props;
     return {
+      ...view,
       bar: () => part("Bar") as { title: string; onClose: () => void },
       button: () =>
         (part("PrimaryButton") ?? part("GhostButton")) as {
@@ -97,13 +99,23 @@ const open = async (
       text: () => JSON.stringify(view.now().map(({ props }) => props.children)),
     };
   };
+  const show = async (component: unknown) => {
+    const seen = look(component);
+    await settled();
+    return seen;
+  };
   const bar = await show(InstallAsk);
   draw(() => {
     useAppHere(notified);
     return null;
   }, {});
   await settled();
-  return { bar, prompt, persist, page, field: () => show(InstallField) };
+  return {
+    ...{ bar, prompt, persist, page, said, answer },
+    field: () => show(InstallField),
+    fieldAtOnce: () => look(InstallField),
+    otherChannel: () => look(InstallAsk),
+  };
 };
 const nextDay = () => vi.setSystemTime(Date.now() + 24 * 60 * 60_000);
 
@@ -139,6 +151,27 @@ it("shows the steps on an iPhone, which has no question", async () => {
   expect(bar.steps()?.join(" ")).toContain("Add to Home Screen");
 });
 
+it("has the bar at once in every channel, with its steps as they were", async () => {
+  await open(IPHONE);
+  nextDay();
+  const { bar, otherChannel, answer } = await open(IPHONE, { slow: true });
+  // Until Connect's manifest is there, by the name in the page's title.
+  expect(bar.bar().title).toBe("Install Connect on your phone");
+  expect(otherChannel().bar()).toBeDefined();
+  answer();
+  await settled();
+  expect(bar.bar().title).toBe("Install WorkOS on your phone");
+  bar.button().onClick();
+  bar.now();
+  const next = otherChannel();
+  expect(next.bar().title).toBe("Install WorkOS on your phone");
+  expect(next.steps()).toEqual(bar.steps());
+  expect(next.steps()).toBeDefined();
+  next.button().onClick();
+  next.now();
+  expect(otherChannel().steps()).toBeUndefined();
+});
+
 it("shows no bar on a computer, in the app, or where it is installed", async () => {
   await open(COMPUTER, { offered: true });
   nextDay();
@@ -165,6 +198,23 @@ it("has an entry in the profile, on a computer too", async () => {
   page.dispatchEvent(new Event("appinstalled"));
   expect(entry.button()).toBeUndefined();
   expect(entry.text()).toContain("WorkOS is installed");
+});
+
+it("is in the profile as that opens, however slow the network", async () => {
+  const page = await open(COMPUTER, { offered: true, slow: true });
+  expect(page.fieldAtOnce().button().children).toBe("Install");
+});
+
+it("keeps the keyboard in the profile once it is installed", async () => {
+  const { fieldAtOnce, page, said } = await open(COMPUTER, { offered: true });
+  const entry = fieldAtOnce();
+  const box = entry.now()[0].props as { onFocus?: () => void };
+  box.onFocus?.();
+  // The button is gone, and the focus with it.
+  Object.assign(document, { activeElement: document.body });
+  page.dispatchEvent(new Event("appinstalled"));
+  expect(entry.button()).toBeUndefined();
+  expect(said.focus).toHaveBeenCalled();
 });
 
 it("shows this browser's steps in the profile where the offer was missed", async () => {

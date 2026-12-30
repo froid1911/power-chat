@@ -46,7 +46,7 @@ vi.stubGlobal("document", { activeElement: null });
 
 const { NotificationAsk } = await import("./NotificationAsk.js");
 const { NotificationSettings } = await import("./NotificationSettings.js");
-const { pushDevice } = await import("../lib/push-browser.js");
+const { pushAsk, pushDevice } = await import("../lib/push-browser.js");
 
 const ME = "0xme";
 const start: PushSettings = {
@@ -138,9 +138,22 @@ describe("the bar that asks", () => {
     // Not in the same visit either.
     expect([!!bar(), other()]).toEqual([false, false]);
     end();
-    const elsewhere = setUp().ask({ alone: true });
-    expect(elsewhere.bar()).toBeUndefined();
-    expect(elsewhere.find(({ props }) => props.id === "other")).toBeDefined();
+    // Whoever answered another time has nothing left to be asked.
+    const again = setUp();
+    pushAsk.answered(ME, `s${chats}`, "turn-on");
+    for (const alone of [true, false]) {
+      const { bar, find } = again.ask({ alone });
+      expect(bar()).toBeUndefined();
+      expect(find(({ props }) => props.id === "other")).toBeDefined();
+    }
+  });
+
+  it("asks first, also of somebody who is alone in the chat so far", () => {
+    const { bar, find, change } = setUp().ask({ alone: true });
+    const other = () => find(({ props }) => props.id === "other");
+    expect([bar(), other()]).toEqual([undefined, undefined]);
+    change({ alone: false });
+    expect([!!bar(), other()]).toEqual([true, undefined]);
   });
 
   it("shows no other while it doesn't know yet whether to ask", () => {

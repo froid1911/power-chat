@@ -171,15 +171,22 @@ it("uses navigator.install() only where the manifest has an id", async () => {
 });
 
 it("calls the app what Connect calls it", async () => {
-  const { readManifest } = await load();
   const answer = vi.fn();
-  vi.stubGlobal("fetch", answer);
+  const read = async () => {
+    const { readManifest } = await load();
+    vi.stubGlobal("fetch", answer);
+    return readManifest;
+  };
   answer.mockResolvedValueOnce(Response.json({ name: "A", short_name: "B" }));
-  expect(await readManifest()).toEqual({ name: "B", hasId: false });
-  answer.mockResolvedValueOnce(Response.json({ name: "A", id: "/" }));
-  expect(await readManifest()).toEqual({ name: "A", hasId: true });
+  expect(await (await read())()).toEqual({ name: "B", hasId: false });
+  const again = await read();
   answer.mockRejectedValueOnce(new Error("offline"));
-  expect(await readManifest()).toEqual({ name: "WorkOS", hasId: false });
+  expect(await again()).toEqual({ name: "WorkOS", hasId: false });
+  answer.mockResolvedValueOnce(Response.json({ name: "A", id: "/" }));
+  expect(await again()).toEqual({ name: "A", hasId: true });
+  // Read once, it stays.
+  expect(await again()).toEqual({ name: "A", hasId: true });
+  expect(answer).toHaveBeenCalledTimes(3);
 });
 
 it("has the browser keep the data, and never makes Firefox ask", async () => {

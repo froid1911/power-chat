@@ -1,7 +1,6 @@
 /** Installing Connect as an app: in one's profile, and once in the chat. */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  type AppManifest,
   askBrowser,
   canAskBrowser,
   hasManifest,
@@ -9,22 +8,24 @@ import {
   installSteps,
   isPhone,
   keepData,
+  manifestNow,
   neverOffers,
   readManifest,
 } from "../lib/install.js";
 import { installOffer } from "../lib/install-offer.js";
+import { useKeepsFocus } from "../lib/keep-focus.js";
 import { DownloadIcon } from "./icons.js";
 import { Bar, OUTLINED } from "./NotificationAsk.js";
 import { pushEnvNow, PushSteps } from "./PushProblem.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 
 /** How this page can be installed here; null where it can't, or is the app. */
-function useInstall() {
+function useInstall(startsOpen = false) {
   const { subscribe, get, isInstalled } = installOffer;
   const offer = useSyncExternalStore(subscribe, get, get);
   const installed = useSyncExternalStore(subscribe, isInstalled, isInstalled);
-  const [manifest, setManifest] = useState<AppManifest | null>(null);
-  const [open, setOpen] = useState(false);
+  const [, setManifest] = useState<unknown>(null);
+  const [open, setOpen] = useState(startsOpen);
   const env = hasManifest() ? pushEnvNow() : null;
   const steps = env && installSteps(env, navigator.userAgent);
   const can = !!env && !env.installed && (installed || !!offer || !!steps);
@@ -36,7 +37,8 @@ function useInstall() {
       alive = false;
     };
   }, [can]);
-  if (!can || !manifest) return null;
+  if (!can) return null;
+  const manifest = manifestNow();
   const asks = canAskBrowser(offer, manifest);
   return {
     ...{ installed, env, offered: !!offer },
@@ -63,16 +65,21 @@ function useInstall() {
 /** Among what one sets for this device. */
 export function InstallField() {
   const install = useInstall();
+  const field = useRef<HTMLDivElement>(null);
+  const focus = useKeepsFocus(field, (within) =>
+    within.querySelector("p[role=status]"),
+  );
   if (!install) return null;
   const { installed, name, steps, button, press } = install;
   return (
-    <div className="mb-4">
+    <div ref={field} {...focus} className="mb-4">
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           <p className="text-[15px]">Install app</p>
           <p
             role="status"
-            className="text-[13px] leading-[1.4] text-[var(--pc-text-2)]"
+            tabIndex={-1}
+            className="outline-none! text-[13px] leading-[1.4] text-[var(--pc-text-2)]"
           >
             {installed
               ? `${name} is installed. Open it from its icon.`
@@ -92,9 +99,12 @@ export function InstallField() {
   );
 }
 
+/** Kept until the page is left: the column starts over with each channel. */
+let stepsOpen = false;
+
 /** Once on a phone, for somebody who came back; see `createInstallAsk`. */
 export function InstallAsk() {
-  const install = useInstall();
+  const install = useInstall(stepsOpen);
   const [closed, setClosed] = useState(false);
   const shows =
     !!install &&
@@ -107,6 +117,10 @@ export function InstallAsk() {
   useEffect(() => {
     if (shows) installAsk.shown();
   }, [shows]);
+  const opened = !!install?.steps;
+  useEffect(() => {
+    stepsOpen = opened;
+  }, [opened]);
   if (!shows) return null;
   const { name, steps, button, press } = install;
   const close = () => {

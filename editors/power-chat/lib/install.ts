@@ -118,25 +118,34 @@ export const hasManifest = (): boolean => !!manifestLink();
 const text = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
 
+/** Connect ends each page's title with its own name. */
+const titled = (): string =>
+  document.title
+    .replace(/^\(\d+\+?\) /, "")
+    .split(" · ")
+    .at(-1) || "this app";
+
+let read: AppManifest | null = null;
+/** At once: what shows by it mustn't drop in when the answer comes. */
+export const manifestNow = (): AppManifest =>
+  read ?? { name: titled(), hasId: false };
+
+/** Reads it once a page, and again only where that failed. */
 export async function readManifest(): Promise<AppManifest> {
-  // Connect ends each page's title with its own name.
-  const titled =
-    document.title
-      .replace(/^\(\d+\+?\) /, "")
-      .split(" · ")
-      .at(-1) || "this app";
+  if (read) return read;
   try {
     const answer = await fetch(manifestLink()!.href, {
       signal: AbortSignal.timeout(5_000),
     });
     const manifest = (await answer.json()) as Record<string, unknown>;
-    return {
-      name: text(manifest.short_name) || text(manifest.name) || titled,
+    read = {
+      name: text(manifest.short_name) || text(manifest.name) || titled(),
       hasId: !!text(manifest.id),
     };
   } catch {
-    return { name: titled, hasId: false };
+    // Offline: the title has to do.
   }
+  return manifestNow();
 }
 
 type Installer = { install?: () => Promise<unknown> };

@@ -118,12 +118,8 @@ export function NotificationAsk({
     | null
   >(null);
 
-  const question = questionFor({
-    support: pushSupport(),
-    here,
-    settings,
-    alone,
-  });
+  const about = { support: pushSupport(), here, settings };
+  const question = questionFor({ ...about, alone });
   // One question in a visit, if it isn't answered yet.
   const isNew =
     question !== null &&
@@ -153,7 +149,12 @@ export function NotificationAsk({
     pushAsk.forget(address, serverId, "blocked");
   }, [address, serverId, here]);
 
-  if (!asked && !isNew) return otherwise;
+  if (!asked && !isNew) {
+    // Once somebody joins, this one asks first.
+    const next = alone && questionFor({ ...about, alone: false });
+    const waits = next && !pushAsk.isAnswered(address, serverId, next);
+    return waits ? null : otherwise;
+  }
   if (!settings || !asked || closed) return null;
   // Settled elsewhere meanwhile, such as in the bell's dialog.
   if (settings.level === "NOTHING" || settings.mutedUntil) return null;
