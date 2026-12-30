@@ -179,12 +179,16 @@ export function NotificationSettings({
               else
                 run(
                   () =>
-                    pushDevice
-                      .turnOff(api, serverId)
-                      // Offline, the server has yet to hear of it.
-                      .finally(() =>
-                        pushKeeper.saveAgain(api, { serverId, address }),
-                      ),
+                    // The switch waits only until they are off here.
+                    new Promise<void>((done, failed) => {
+                      pushDevice
+                        .turnOff(api, serverId, done)
+                        // Offline, the server has yet to hear of it.
+                        .finally(() =>
+                          pushKeeper.saveAgain(api, { serverId, address }),
+                        )
+                        .then(done, failed);
+                    }),
                   undefined,
                   true,
                 );

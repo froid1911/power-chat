@@ -430,7 +430,13 @@ export function createPushDevice(deps: {
       return (await browser.current(entry.publicKey))?.endpoint ?? null;
     },
 
-    async turnOff(api: PushApi, serverId: string): Promise<void> {
+    /** Ends once the server knows, which may take long. */
+    async turnOff(
+      api: PushApi,
+      serverId: string,
+      /** They are off here: from now on they can be turned on again. */
+      isOffHere?: () => void,
+    ): Promise<void> {
       const key = keyOf(api, serverId);
       const entry = read()[key];
       const was = entry ?? readOpen()[key];
@@ -443,11 +449,12 @@ export function createPushDevice(deps: {
       const endpoint = (await browser.current(entry.publicKey))?.endpoint;
       change(key, null);
       if (!isUsed(entry.publicKey)) await browser.unsubscribe(entry.publicKey);
-      if (endpoint) {
-        const target = { serverId, address: entry.address };
-        // Offline, the next renewal tells the server.
-        await turnedOff(api, target, endpoint).catch(() => undefined);
-      }
+      const target = { serverId, address: entry.address };
+      // It is noted at once that the server has to be told.
+      const told = endpoint && turnedOff(api, target, endpoint);
+      isOffHere?.();
+      // Offline, the next renewal tells the server.
+      if (told) await told.catch(() => undefined);
     },
 
     /**

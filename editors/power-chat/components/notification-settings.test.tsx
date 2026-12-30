@@ -112,6 +112,7 @@ type Drawn = ReactElement<{
   children?: ReactNode;
   label?: string;
   checked?: boolean;
+  disabled?: boolean;
   onChange?: (on: boolean) => void;
   failure?: { message: string } | null;
   role?: string;
@@ -350,6 +351,26 @@ it("has the server hear of it soon when they were turned off offline", async () 
   expect(onDevice().checked).toBe(false);
   expect(pushUnsubscribe).toHaveBeenCalledTimes(2);
   stop();
+});
+
+it("can be turned on again while the server has yet to answer that they are off", async () => {
+  let answer = () => {};
+  pushUnsubscribe.mockImplementationOnce(
+    () => new Promise((resolve) => (answer = () => resolve(true))),
+  );
+  onDevice().onChange?.(false);
+  await settle();
+  expect(pushUnsubscribe).toHaveBeenCalledTimes(1);
+  expect(onDevice()).toMatchObject({ checked: false, disabled: false });
+  onDevice().onChange?.(true);
+  await settle();
+  expect(onDevice()).toMatchObject({ checked: true, disabled: false });
+  // The server may have done the older one last: it is told once more.
+  const before = pushSubscribe.mock.calls.length;
+  answer();
+  await settle();
+  expect(pushSubscribe.mock.calls.length).toBeGreaterThan(before);
+  expect(onDevice().checked).toBe(true);
 });
 
 it("takes the warning back once turning them on has saved them", async () => {
