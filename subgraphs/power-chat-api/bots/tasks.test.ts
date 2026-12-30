@@ -1,5 +1,5 @@
 import { ChatServer } from "../../../document-models/chat-server/index.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   mentionsIn,
   piecesOf,
@@ -374,6 +374,23 @@ describe("a task", () => {
     ]);
     expect(w.toldTasks.at(-1)?.files).toBe(2);
     expect(w.stored).toHaveLength(3);
+  });
+
+  it("still sends a file along that couldn't be stored when it began", async () => {
+    const all = await standIn();
+    await all.make();
+    const ai = plays(all, [
+      ["make_file", { fileName: "a.csv", content: "a,b" }],
+      ["make_file", { fileName: "b.csv", content: "a,b" }],
+      START_TASK,
+      "Here",
+    ]);
+    vi.spyOn(all.deps, "store").mockRejectedValueOnce(new Error("disk full"));
+    await all.ask("general-id", "cleo", "@Fred compare the offers");
+    expect(ai.told).toContain("That didn't work: disk full");
+    const { content, files } = all.posts[1];
+    expect(content).toBe("Here");
+    expect(files.map(({ fileName }) => fileName)).toEqual(["a.csv", "b.csv"]);
   });
 
   it("has a chart in the notes that name it, and in its answer", async () => {

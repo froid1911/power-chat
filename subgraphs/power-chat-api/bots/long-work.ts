@@ -190,8 +190,11 @@ export class LongWork {
     this.shop.began(job);
     await this.card(job);
     // What it had made before belongs to the task, too.
-    for (const file of job.turn?.files.splice(0) ?? []) {
-      await this.keepFile(job, file);
+    const files = job.turn?.files ?? [];
+    while (files.length > 0) {
+      await this.keepFile(job, files[0]);
+      // Only now: what couldn't be stored still goes along with the answer.
+      files.shift();
     }
     return hasPlace
       ? {
