@@ -417,13 +417,23 @@ class Reader {
         blocks.push(table);
       table = null;
     };
+    const endCode = () => {
+      const text = (code ?? "").replace(/^\n|\n$/g, "");
+      code = null;
+      if (!row) {
+        blocks.push(this.code(text, ""));
+        return;
+      }
+      const mark = { tag: "code", attributes: {} };
+      line.take({ ...mark, end: false });
+      line.add(text);
+      line.take({ ...mark, end: true });
+      line.end(false);
+    };
     for (const piece of piecesOf(html)) {
       if (code !== null) {
         if (typeof piece === "string") code += piece;
-        else if (piece.tag === "pre" && piece.end) {
-          blocks.push(this.code(code.replace(/^\n|\n$/g, ""), ""));
-          code = null;
-        }
+        else if (piece.tag === "pre" && piece.end) endCode();
         continue;
       }
       if (typeof piece === "string") {
@@ -461,7 +471,7 @@ class Reader {
           );
       }
     }
-    if (code) blocks.push(this.code(code, ""));
+    if (code) endCode();
     finish();
     // As browsers do, where a table is never closed.
     endTable();

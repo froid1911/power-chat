@@ -251,6 +251,12 @@
     overflow-wrap: normal;
     white-space: pre;
   }
+  /* Code of several lines in a cell keeps them. */
+  .pc-doc :is(th, td) code {
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    white-space: pre-wrap;
+  }
   .pc-doc blockquote {
     padding: 0.1em 0 0.1em 1em;
     border-left: 3px solid var(--pc-raised);

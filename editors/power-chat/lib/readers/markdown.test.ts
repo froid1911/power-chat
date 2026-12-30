@@ -314,9 +314,34 @@ describe("a cell of a table in HTML", () => {
       ).toEqual([["a", br, "b"], ["c"]]);
   });
 
+  it("keeps its code, with the lines as they are", () => {
+    expect(rowOf("<td><pre>x</pre></td><td>b</td>")).toEqual([
+      [{ is: "code", in: ["x"] }],
+      ["b"],
+    ]);
+    expect(
+      rowOf(
+        "<td>a<pre><code>\nif (a &lt; b) {\n  c\n}\n</code></pre>d</td><td>b</td>",
+      ),
+    ).toEqual([
+      ["a", br, { is: "code", in: ["if (a < b) {\n  c\n}"] }, br, "d"],
+      ["b"],
+    ]);
+    expect(rowOf("<td><pre></pre></td><td>b</td>")).toEqual([[], ["b"]]);
+    // An empty line ends HTML in Markdown, also within code.
+    expect(read("<table><tr><td>a</td><td><pre>x\n\ny")).toMatchObject([
+      { is: "table", head: [["a"], [{ is: "code", in: ["x"] }]] },
+      { is: "text", in: ["y"] },
+    ]);
+    // Elsewhere it stays a block of its own.
+    expect(read("<pre>\nx\n  y\n</pre>")).toMatchObject([
+      { is: "code", pieces: ["x\n  y"] },
+    ]);
+  });
+
   it("takes little time with thousands of lines", () => {
     const start = performance.now();
-    for (const piece of ["a<p>", "<b></b><p>", "<li>", "<p> "])
+    for (const piece of ["a<p>", "<b></b><p>", "<li>", "<p> ", "<pre>a</pre>"])
       rowOf(`<td>${piece.repeat(300_000 / piece.length)}</td>`);
     expect(performance.now() - start).toBeLessThan(3_000);
   });
