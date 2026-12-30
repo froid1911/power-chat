@@ -377,21 +377,43 @@ describe("a task", () => {
     expect(w.stored).toHaveLength(3);
   });
 
-  it("still sends a file along that couldn't be stored when it began", async () => {
+  it("begins with the files that can be stored, and says which couldn't", async () => {
     const all = await standIn();
     await all.make();
+    const make = (fileName: string, content: string): Move => [
+      "make_file",
+      { fileName, content },
+    ];
     const ai = plays(all, [
-      ["make_file", { fileName: "a.csv", content: "a,b" }],
-      ["make_file", { fileName: "b.csv", content: "a,b" }],
+      make("a.csv", "old"),
+      make("b.csv", "a,b"),
       START_TASK,
+      make("a.csv", "new"),
       "Here",
     ]);
     vi.spyOn(all.deps, "store").mockRejectedValueOnce(new Error("disk full"));
     await all.ask("general-id", "cleo", "@Fred compare the offers");
-    expect(ai.told).toContain("That didn't work: disk full");
+    expect(ai.told[2]).toContain("People see the card now.");
+    expect(ai.told[2]).toContain('"a.csv" couldn\'t be stored (disk full).');
     const { content, files } = all.posts[1];
     expect(content).toBe("Here");
-    expect(files.map(({ fileName }) => fileName)).toEqual(["a.csv", "b.csv"]);
+    expect(files.map(({ fileName }) => fileName)).toEqual(["b.csv", "a.csv"]);
+  });
+
+  it("still answers when no file can be stored at all", async () => {
+    const all = await standIn();
+    await all.make();
+    plays(all, [
+      ["make_file", { fileName: "a.csv", content: "a,b" }],
+      START_TASK,
+      "Tom is the cheapest.",
+    ]);
+    vi.spyOn(all.deps, "store").mockRejectedValue(new Error("disk full"));
+    await all.ask("general-id", "cleo", "@Fred compare the offers");
+    expect(all.posts[1]).toMatchObject({
+      content: "Tom is the cheapest.",
+      files: [],
+    });
   });
 
   it("keeps the earlier file when it ends while a newer one is stored", async () => {

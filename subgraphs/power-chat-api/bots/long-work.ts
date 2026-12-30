@@ -192,18 +192,22 @@ export class LongWork {
     this.shop.began(job);
     await this.card(job);
     // What it had made before belongs to the task, too.
-    const files = job.turn?.files ?? [];
-    while (files.length > 0) {
-      await this.keepFile(job, files[0]);
-      // Only now: what couldn't be stored still goes along with the answer.
-      files.shift();
+    let lost = "";
+    for (const file of job.turn?.files.splice(0) ?? []) {
+      try {
+        await this.keepFile(job, file);
+      } catch (error) {
+        if (job.end || job.shut) throw error;
+        // The task is there all the same, and so are the other files.
+        lost += ` ${JSON.stringify(file.fileName)} couldn't be stored (${reasonOf(error)}). Make it again.`;
+      }
     }
     return hasPlace
       ? {
-          text: `People see the card now. ${standOf(steps)}. Use next_step as you go, and write down with note what you find.`,
+          text: `People see the card now. ${standOf(steps)}. Use next_step as you go, and write down with note what you find.${lost}`,
         }
       : {
-          text: "Others are being worked on first. Your turn has come now: go on.",
+          text: `Others are being worked on first. Your turn has come now: go on.${lost}`,
           pauses: true,
         };
   }
