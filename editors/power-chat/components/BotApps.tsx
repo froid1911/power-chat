@@ -445,6 +445,10 @@ export function WhatItReads({
   const gone = [...keptTopics].filter(
     (name) => !choice.topics.some((topic) => topic.name === name),
   );
+  // So can a kind that nothing in the drive is of any more.
+  const goneTypes = (now?.types ?? []).filter(
+    ({ type, on }) => on && !choice.types.some((one) => one.type === type),
+  );
   return (
     <div>
       {vault ? (
@@ -475,7 +479,7 @@ export function WhatItReads({
         </Note>
       ) : (
         <Types
-          types={choice.types}
+          types={[...choice.types, ...goneTypes]}
           titled={!!now}
           chosen={types}
           busy={busy}

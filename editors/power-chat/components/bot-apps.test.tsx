@@ -370,6 +370,19 @@ describe("what it reads in an app", () => {
     expect(html).toContain("Confidential items always stay out.");
   });
 
+  it("has a ticked kind that is gone from the drive, to be taken out", () => {
+    const [here, gone] = [type("Recipes", true), type("Menus", true)];
+    const now = { ...sales, known: false, types: [here, gone] };
+    const html = draw({ kind: "RECORDS", known: false, types: [here] }, now);
+    expect(html).toContain("Menus");
+    expect(html.match(/checked=""/g)).toHaveLength(2);
+    // One that isn't ticked has nothing to take out.
+    const off = { ...now, types: [here, { ...gone, on: false }] };
+    expect(draw({ kind: "RECORDS", types: [here] }, off)).not.toContain(
+      "Menus",
+    );
+  });
+
   it("is nothing at first in an app that nobody has looked at", () => {
     const types = [type("Recipes", true)];
     const html = draw({
