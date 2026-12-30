@@ -29,6 +29,11 @@ export const CAST: CastMember[] = [
   { id: "cast-pax", name: "Pax", color: "#86efac", roleIds: [] },
 ];
 
+const CAST_IDS = new Set(CAST.map((member) => member.id));
+
+/** Whether an id is a made-up member's. They are the same in every chat. */
+export const isCastMember = (id: string): boolean => CAST_IDS.has(id);
+
 const pick = <T>(list: readonly T[]): T =>
   list[Math.floor(Math.random() * list.length)];
 

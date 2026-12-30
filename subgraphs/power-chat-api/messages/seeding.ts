@@ -110,7 +110,6 @@ export class Seeding {
   }
 
   async ensureCast(clients: Clients, serverId: string, state: ServerState) {
-    const roleIds = new Set(state.roles.map((r) => r.id));
     const missing = CAST.filter((c) => !isMember(state, c.id));
     if (missing.length === 0) return;
     const at = now();
@@ -122,7 +121,8 @@ export class Seeding {
           id: c.id,
           name: c.name,
           avatarColor: c.color,
-          roleIds: c.roleIds.filter((id) => roleIds.has(id)),
+          // None: an older version acts for whoever claims to be one of them.
+          roleIds: [],
           joinedAt: at,
         }),
       ),

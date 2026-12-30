@@ -1,5 +1,6 @@
 import type { Context } from "@powerhousedao/reactor-api";
 import { describe, expect, it } from "vitest";
+import { CAST } from "./seed-content.js";
 import { PowerChatApiSubgraph } from "./stand-in-api.js";
 
 const ADDRESS = "0x" + "Ab".repeat(20);
@@ -27,6 +28,12 @@ describe("who the API acts for", () => {
     expect(anonymous("guest-1")).toBe("guest-1");
     expect(anonymous(ADDRESS)).toBe("");
     expect(anonymous(ADDRESS.toLowerCase())).toBe("");
+  });
+
+  it("acts for no made-up member, whoever claims to be one", () => {
+    for (const policy of ["DOCUMENT_PERMISSIONS", "OPEN"]) {
+      for (const { id } of CAST) expect(actor(policy)(id)).toBe("");
+    }
   });
 
   it("trusts the claimed id on an open Switchboard, in the usual spelling", () => {

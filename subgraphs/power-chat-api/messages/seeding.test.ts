@@ -1,5 +1,8 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
+import { serverTemplate } from "../template.js";
+import { permissionsOf } from "../permissions.js";
+import { CAST } from "../seed-content.js";
 import { Seeding, type SeedingDeps } from "./seeding.js";
 
 it("writes no example messages on the word of someone who isn't signed in", async () => {
@@ -27,4 +30,31 @@ it("writes no example messages on the word of someone who isn't signed in", asyn
       actorId: "ann",
     }),
   ).rejects.toThrow("Sign in with Renown");
+});
+
+it("gives the made-up members no more rights than anybody has", async () => {
+  type Action = Parameters<typeof ChatServer.reducer>[1];
+  const apply = (
+    doc: ReturnType<typeof ChatServer.utils.createDocument>,
+    list: Action[],
+  ) => list.reduce((d, action) => ChatServer.reducer(d, action), doc);
+  let chat = apply(
+    ChatServer.utils.createDocument(),
+    serverTemplate("Team", { id: "ann", name: "Ann" }) as Action[],
+  );
+  const execute = vi.fn((_id: string, _branch: string, list: Action[]) => {
+    chat = apply(chat, list);
+    return Promise.resolve({ readable: Promise.resolve() });
+  });
+  await new Seeding({} as SeedingDeps).ensureCast(
+    { write: { execute } } as unknown as Parameters<Seeding["ensureCast"]>[0],
+    "team",
+    chat.state.global,
+  );
+  const state = chat.state.global;
+  const everyone = state.roles.find((role) => role.id === "everyone");
+  for (const { id } of CAST) {
+    expect(state.members.some((member) => member.id === id)).toBe(true);
+    expect([...permissionsOf(state, id)]).toEqual(everyone?.permissions);
+  }
 });

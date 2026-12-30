@@ -4,6 +4,7 @@
  */
 import type { Context, Subgraph } from "@powerhousedao/reactor-api";
 import { isBotMember } from "../bots/index.js";
+import { isCastMember } from "../seed-content.js";
 import { isWebhookAuthor } from "../webhook-author.js";
 import { RENOWN_ADDRESS } from "./addresses.js";
 
@@ -35,8 +36,13 @@ export class Callers {
   /** {@link actor}, from a signed-in address (or none) and the claimed id. */
   actorFor(address: string | undefined, claimed: string): string {
     if (address) return address.toLowerCase();
-    // Only webhooks and bots have such ids, and neither ever calls.
-    if (isWebhookAuthor(claimed) || isBotMember(claimed)) return "";
+    // Only webhooks, bots and made-up members have such ids, and none ever calls.
+    if (
+      isWebhookAuthor(claimed) ||
+      isBotMember(claimed) ||
+      isCastMember(claimed)
+    )
+      return "";
     const checksIdentity =
       this.deps.authorizationService.config.policy !== "OPEN";
     if (!RENOWN_ADDRESS.test(claimed)) return claimed;
