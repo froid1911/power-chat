@@ -111,6 +111,22 @@ beforeEach(() => {
 });
 
 describe("the bar that asks", () => {
+  it("says that they are on only as long as they are", async () => {
+    const me = setUp();
+    const { bar, button, change } = me.ask();
+    button("All messages").onClick();
+    await settled();
+    expect(bar()?.title).toBe("Notifications are on here");
+    expect(bar()?.text).toContain("all messages");
+    const quiet = { ...start, chosen: true, level: "NOTHING" };
+    change({ settings: quiet });
+    expect(bar()).toBeUndefined();
+    change({ settings: { ...quiet, level: "MENTIONS" } });
+    expect(bar()?.text).toContain("mentions and replies");
+    browser.allows.mockReturnValue(false);
+    expect(bar()).toBeUndefined();
+  });
+
   it("keeps the choice where only an open page can notify", async () => {
     const me = setUp();
     browser.subscribe.mockRejectedValue(noPush);

@@ -145,6 +145,8 @@ export function NotificationAsk({
   if (!settings || !asked || closed) return null;
   // Settled elsewhere meanwhile, such as in the bell's dialog.
   if (!done && !error && !busy && asked !== question) return null;
+  const isQuiet = settings.level === "NOTHING" || !!settings.mutedUntil;
+  if (done && (here !== "on" || isQuiet)) return null;
 
   const close = () => setVisit({ asked, closed: true });
   /** Whoever wants none on this device wants none of any chat. */
