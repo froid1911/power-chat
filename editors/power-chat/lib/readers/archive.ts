@@ -204,7 +204,7 @@ export async function openArchive(
           size,
           locked,
         })),
-        cut: zip.entries.length >= MOST_ENTRIES,
+        cut: zip.cut,
       },
       take: (path, most) => unpack(zip, path, most),
     };

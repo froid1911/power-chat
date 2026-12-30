@@ -2,6 +2,7 @@ import { crc32, gzipSync, inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openArchive } from "./archive.js";
 import { makeTar, makeZip } from "./samples.js";
+import { MOST_ENTRIES } from "./zip.js";
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const own = (bytes: Uint8Array) => Uint8Array.from(bytes);
@@ -75,6 +76,26 @@ it("has the later one of two files with the same name, as unpacking has", async 
   const { list, take } = await openArchive(both, "a.tar");
   expect(list.entries).toHaveLength(1);
   expect(text(await take("a.txt", MB))).toBe("new");
+});
+
+it("says that a ZIP goes on only where it does", async () => {
+  const listOf = async (count: number, twice = false) => {
+    const files = Array.from({ length: count }, (_, i) => [
+      `${i}`,
+      {
+        content: "",
+        method: 0,
+        rawName: new TextEncoder().encode(`${twice && i === 1 ? 0 : i}.txt`),
+      },
+    ]);
+    const zip = makeZip(Object.fromEntries(files));
+    return (await openArchive(zip, "a.zip")).list;
+  };
+  expect((await listOf(MOST_ENTRIES)).cut).toBe(false);
+  expect((await listOf(MOST_ENTRIES + 1)).cut).toBe(true);
+  const merged = await listOf(MOST_ENTRIES + 1, true);
+  expect(merged.entries).toHaveLength(MOST_ENTRIES - 1);
+  expect(merged.cut).toBe(true);
 });
 
 it("takes the letters out of a name that turn it around", async () => {

@@ -24,7 +24,12 @@ type Packed = Entry & {
   at: number;
 };
 
-export type Zip = { bytes: Uint8Array; entries: Packed[] };
+export type Zip = {
+  bytes: Uint8Array;
+  entries: Packed[];
+  /** There are more files in it than these. */
+  cut: boolean;
+};
 
 /** More files than these aren't listed. */
 export const MOST_ENTRIES = 10_000;
@@ -99,12 +104,9 @@ export function openZip(bytes: Uint8Array): Zip {
   if (end === -1) throw new Unreadable(BROKEN);
   const listAt = view.getUint32(end + 16, true);
   const entries: Packed[] = [];
+  let cut = false;
   let at = listAt;
-  while (
-    at + 46 <= end &&
-    view.getUint32(at, true) === LISTED &&
-    entries.length < MOST_ENTRIES
-  ) {
+  while (at + 46 <= end && view.getUint32(at, true) === LISTED) {
     const flags = view.getUint16(at + 8, true);
     const nameLength = view.getUint16(at + 28, true);
     const extraLength = view.getUint16(at + 30, true);
@@ -119,7 +121,11 @@ export function openZip(bytes: Uint8Array): Zip {
     const [size, packedSize, own] = sizes.map((s, i) => large[i] ?? s);
     const path = nameOf(bytes.subarray(nameAt, extraAt));
     // Folders are in the paths of their files.
-    if (!/[/\\]$/.test(path))
+    if (!/[/\\]$/.test(path)) {
+      if (entries.length >= MOST_ENTRIES) {
+        cut = true;
+        break;
+      }
       entries.push({
         path: tidyPath(path),
         size,
@@ -128,6 +134,7 @@ export function openZip(bytes: Uint8Array): Zip {
         packedSize,
         at: own,
       });
+    }
     at = extraAt + extraLength + view.getUint16(at + 32, true);
   }
   // It says that there are files, but not where.
@@ -135,7 +142,7 @@ export function openZip(bytes: Uint8Array): Zip {
     throw new Unreadable(BROKEN);
   // Of two with the same name, the later one is what comes out in the end.
   const last = new Map(entries.map((entry) => [entry.path, entry]));
-  return { bytes, entries: [...last.values()] };
+  return { bytes, entries: [...last.values()], cut };
 }
 
 /** What happens at the limit: the file is refused, or only its beginning read. */
