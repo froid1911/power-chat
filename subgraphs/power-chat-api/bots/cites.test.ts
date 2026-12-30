@@ -340,6 +340,39 @@ it("gives a page that goes along a name that no other file has", () => {
 });
 
 const long = "All of it matters here. ".repeat(200);
+const lists = (count: number) =>
+  Array.from({ length: count }, (_, at) => file(`list_${at}.csv`, "a,b"));
+
+it("says which files had no room beside the whole answer", () => {
+  const { content, files } = write(long, { files: lists(10) });
+  expect(files).toHaveLength(10);
+  expect(files[0].fileName).toBe("answer.md");
+  expect(content).toMatch(/\n\n\*There was no room for list\\_9\.csv\.\*$/);
+  // Those of a task come last.
+  const task = write(long, { taken: lists(10).map((one) => one.fileName) });
+  expect(task.content).toContain("no room for list\\_9.csv.");
+  expect(write(long, { files: lists(9) }).content).not.toContain("no room");
+  expect(write("Short.", { files: lists(10) }).content).toBe("Short.");
+});
+
+it("says it of a page that goes along, too, and never gets too long", () => {
+  const { content, files } = write(longPage(), { files: lists(10) });
+  expect(files.map(({ fileName }) => fileName)).toEqual([
+    "Open calls.html",
+    ...lists(9).map(({ fileName }) => fileName),
+  ]);
+  expect(content).toContain("no room for list\\_9.csv.");
+  for (let length = 3_300; length <= 3_900; length += 50) {
+    const full = write(`${"x".repeat(length)} [[d1]]`, {
+      files: lists(10),
+      ends: "y".repeat(400),
+    });
+    expect(full.content.length).toBeLessThanOrEqual(3_900);
+    expect(full.content.includes("no room")).toBe(
+      full.files[0].fileName === "answer.md",
+    );
+  }
+});
 
 it("sends the whole answer as another file, or none, where some can't be sent", () => {
   onTestFinished(() => void vi.unstubAllEnvs());

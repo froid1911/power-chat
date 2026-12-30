@@ -223,7 +223,7 @@ export function writtenAs(of: {
     return writtenAs({
       ...of,
       said: apart.rest,
-      files: [apart.file, ...given].slice(0, MOST_FILES),
+      files: [apart.file, ...given],
     });
   const asWords = message.isCut && text.length <= MOST_IN_A_MESSAGE;
   if (asWords) message = fit(true);
@@ -262,8 +262,10 @@ export function writtenAs(of: {
     if (file) more.push(file);
     else missing.push(`the chart “${of.title}”`);
   }
-  files.splice(Math.max(0, MOST_FILES - more.length));
   files.unshift(...more);
+  const names = [...files.map(({ fileName }) => fileName), ...taken];
+  missing.push(...names.slice(MOST_FILES));
+  files.splice(MOST_FILES);
   if (missing.length === 0) return { content: drawn.text, files, docs };
   const line = `*There was no room for ${harmlessName(missing.join(", "), 80)}.*`;
   const content = [drawn.text, line].filter(Boolean).join("\n\n");
