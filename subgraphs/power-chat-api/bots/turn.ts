@@ -731,9 +731,10 @@ export class Turn {
     const { state, reach } = await this.deps.reach();
     const [before, around] = ["before", "around"].map((n) => textIn(args, n));
     const named = textIn(args, "channel");
-    const given = Number(asked(args).limit);
+    // As a number, null and "" would be 0.
+    const given = Number.parseInt(String(asked(args).limit), 10);
     const limit = Number.isFinite(given)
-      ? Math.min(Math.max(Math.trunc(given), 1), MOST_A_PAGE)
+      ? Math.min(Math.max(given, 1), MOST_A_PAGE)
       : LAST_MESSAGES;
     const at = around ?? before;
     const from = at ? await this.stillNamed(at, reach) : undefined;

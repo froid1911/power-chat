@@ -850,6 +850,25 @@ describe("what it posts", () => {
     expect(post?.content).toBe("Well then");
   });
 
+  it("reads as many messages as ever when the number is left empty", async () => {
+    const all = await standIn();
+    await all.make();
+    for (const text of ["one", "two", "three"]) {
+      all.write("general-id", "dan", text);
+    }
+    const read: string[] = [];
+    all.world.think = async ({ call }) => {
+      for (const args of [{}, { limit: null }, { limit: "" }, { limit: 2 }]) {
+        read.push(await call("read_messages", args));
+      }
+      return said("Done");
+    };
+    await all.ask("general-id", "cleo", "@Fred hi");
+    expect(read[0]).toContain("one");
+    expect(read.slice(1, 3)).toEqual([read[0], read[0]]);
+    expect(read[3]).not.toContain("one");
+  });
+
   it("keeps no word of a question or an answer in its rows or the log", async () => {
     const { all } = await answer("My ANSWER-WORD", undefined, "@Fred ASK-WORD");
     const rows = JSON.stringify([
