@@ -46,6 +46,8 @@ export const harmlessName = (name: string, most?: number) =>
 const MARK = String.raw`\[\[\s*d\d+(?:\s*[,;]\s*d\d+)*\s*\]\]`;
 /** What it writes where there is nothing to name; other words stay. */
 const EMPTY_MARK = String.raw`\[\[\s*(?:none|null|n/?a|no (?:source|record|document|match|result)s?|[-–—?]*)\s*\]\]`;
+/** Those of them that are a value in code, or an empty list. */
+const VALUE = /^\[\[\s*(?:null|NULL|None|NA|[-?]*)\s*\]\]$/;
 const LINKED = String.raw`\[(?<words>(?:\\.|[^\]\\\n])*)\]\(\s*<?\s*doc:\s*(?<id>[\w-]*)[^)\n]*\)`;
 const CITED = new RegExp(
   String.raw`(?<blank>[ \t]*)(?:(?<mark>${MARK}|${EMPTY_MARK})|${LINKED})`,
@@ -57,6 +59,9 @@ const CUT_MARK = /[ \t]*\[(?:\[[^\]\n]*\]?|[^\]\n]*\]\([^)\n]*|[d\d,; ]*)?…?$/
 const HALF_MARK =
   /`[^`\n]*`|(?<![[\\!])\[(?<ids>\s*d\d+(?:\s*[,;]\s*d\d+)*\s*)\](?![\](:])/g;
 const FENCE = /(```[\s\S]*?(?:```|$))/;
+/** The same, and code in a line as the page finds it (`message-text.ts`). */
+const CODE =
+  /(```[\s\S]*?(?:```|$)|(?<![\\`])``(?!`)[^\n]*?[^`\n]``(?!`)|(?<![\\`])`(?!`)[^\n]*?[^`\n]`(?!`))/;
 
 /** What an id stands for; null where there are no apps, and so no ids. */
 type Named = ((id: string) => AppDoc | undefined) | null;
@@ -83,6 +88,13 @@ export const withMarksAtIds = (text: string, named: Named): string =>
         )
         .join("");
 
+/** With two brackets on each side of the marks that have only one. */
+const withWholeMarks = (text: string, named: (id: string) => unknown) =>
+  text.replace(HALF_MARK, (found: string, ...of: unknown[]) => {
+    const { ids } = of.at(-1) as { ids?: string };
+    return ids?.match(/d\d+/g)?.every(named) ? `[[${ids}]]` : found;
+  });
+
 export type Numbered = {
   /** The text, with a number wherever it names a document. */
   text: string;
@@ -99,6 +111,8 @@ export function numbered(
   text: string,
   named: Named,
   links: "ALL" | "LIST" | "NONE",
+  /** Whether the whole text is code, and not only what is marked as such. */
+  isAllCode = false,
 ): Numbered {
   const docs: AppDoc[] = [];
   if (named === null) return { text, docs };
@@ -113,26 +127,24 @@ export function numbered(
     const number = `[${at + 1}]`;
     return links === "ALL" && !inCode ? `${number}(<${linkTo(doc)}>)` : number;
   };
-  const whole = (part: string) =>
-    part.replace(HALF_MARK, (found: string, ...of: unknown[]) => {
-      const { ids } = of.at(-1) as { ids?: string };
-      return ids?.match(/d\d+/g)?.every(named) ? `[[${ids}]]` : found;
-    });
-  const parts = text.split(FENCE).map((part, at) =>
-    (at % 2 === 1 ? part : whole(part)).replace(CITED, (...match) => {
+  const parts = (isAllCode ? [text] : text.split(CODE)).map((part, at) => {
+    const isCode = isAllCode || at % 2 === 1;
+    const whole = isCode ? part : withWholeMarks(part, named);
+    return whole.replace(CITED, (found: string, ...match: unknown[]) => {
       const { blank, mark, words, id } = match.at(-1) as Record<
         "blank" | "mark" | "words" | "id",
         string | undefined
       >;
+      if (isCode && mark && VALUE.test(mark)) return found;
       const ids = mark ? (mark.match(/d\d+/g) ?? []) : [id ?? ""];
       const numbers = [...new Set(ids)]
-        .map((one) => numberOf(one, at % 2 === 1))
+        .map((one) => numberOf(one, isCode))
         .filter(Boolean);
       const said = /^d?\d*$/.test(words ?? "") ? [] : [words];
       const all = [...said, ...numbers].join(" ");
       return all && `${blank}${all}`;
-    }),
-  );
+    });
+  });
   return { text: parts.join(""), docs };
 }
 
@@ -225,11 +237,18 @@ export function fitting({
   return made;
 }
 
-/** Without the marks, for a file where they would only be in the way. */
-export function withoutMarks(text: string, named: Named): Numbered {
+/**
+ * Without the marks, for a file where they would only be in the way. In code
+ * `[d1]` may be a list; in a table it is a mark.
+ */
+export function withoutMarks(
+  text: string,
+  named: Named,
+  isTable: boolean,
+): Numbered {
   const docs = new Set<AppDoc>();
   const { text: rest } = numbered(
-    text,
+    named && isTable ? withWholeMarks(text, named) : text,
     named &&
       ((id) => {
         const doc = named(id);
@@ -237,6 +256,7 @@ export function withoutMarks(text: string, named: Named): Numbered {
         return undefined;
       }),
     "NONE",
+    true,
   );
   return { text: rest, docs: [...docs] };
 }

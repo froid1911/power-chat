@@ -99,6 +99,40 @@ it("drops a mark that says there is nothing to name, and no other words", () => 
   expect(write(said).content).toBe(said);
 });
 
+it("leaves empty lists and values in code, and drops what says that there is nothing", () => {
+  const code = [
+    "`grid = [[]]` or `[[ null ]]`:",
+    "```py",
+    "grid = [[]]",
+    "rows = [[None]]",
+    "```",
+  ].join("\n");
+  expect(write(code).content).toBe(code);
+  const json = '{"rows": [[]], "none": [[null]], "signs": "[[-]]"}';
+  const { files } = write("Here", {
+    files: [
+      file("a.json", json),
+      file("a.html", "<p>No lead yet [[none]]</p><script>x = [[]]</script>"),
+      file("a.md", "No lead yet [[]].\n\n```\nx = [[]]\n```"),
+    ],
+  });
+  expect(files.map(({ text }) => text)).toEqual([
+    json,
+    "<p>No lead yet</p><script>x = [[]]</script>",
+    "No lead yet.\n\n```\nx = [[]]\n```",
+  ]);
+});
+
+it("puts only the number into code in a line, where a link is shown as it is written", () => {
+  const { content, docs } = write(
+    "Set `lease [[d1]]` and ``a ` [[d2]]``, as said [[d1]].",
+  );
+  expect(content.split("\n")[0]).toBe(
+    `Set \`lease [1]\` and \`\`a \` [2]\`\`, as said [1](${at("vault-1", "one")}).`,
+  );
+  expect(docs).toEqual(["doc-one", "doc-two"]);
+});
+
 it("drops what wasn't given, and links that the AI made up", () => {
   expect(write("So it is [[d9]]. [Look](doc:nothing) [[d9,d8]]").content).toBe(
     "So it is. Look",
@@ -224,6 +258,20 @@ it("gives files titles and no links", () => {
     "Three tries [1].\n\nFrom Team vault\n1. Title one\n",
     "tries,3\nother,",
   ]);
+});
+
+it("counts a document in a file only where its mark goes, with one bracket in a table", () => {
+  const { files, docs } = write("Here", {
+    files: [
+      file("a.csv", "tries,3 [d1]\nother,[d9]"),
+      file("a.ts", "const all = [d2, d3];"),
+    ],
+  });
+  expect(files.map(({ text }) => text)).toEqual([
+    "tries,3\nother,[d9]",
+    "const all = [d2, d3];",
+  ]);
+  expect(docs).toEqual(["doc-one"]);
 });
 
 it("reads its own answers back as it writes them", () => {

@@ -58,10 +58,11 @@ function withoutLinks(
   if (file.width !== undefined) return { file, docs: [] };
   const written = new TextDecoder().decode(file.bytes);
   const text = drawnIntoFile(file.fileName, written, charts);
+  const isTable = /\.[ct]sv$/i.test(file.fileName);
   const [, end] = /\.(md|txt)$/i.exec(file.fileName) ?? [];
   let made: Numbered;
   // Code takes no list of sources.
-  if (!end) made = withoutMarks(text, named);
+  if (!end) made = withoutMarks(text, named, isTable);
   else {
     const how = end.toLowerCase() === "md" ? "MARKDOWN" : "PLAIN";
     made = withTitles(plain(text), named, how);

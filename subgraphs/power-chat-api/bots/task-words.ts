@@ -8,12 +8,7 @@ import {
 } from "../../../editors/power-chat/lib/moments.js";
 import { timesInAnswer } from "./write-times.js";
 import { harmlessWhere } from "../webhook-mentions.js";
-import {
-  harmlessName,
-  shortName,
-  withoutAppLinks,
-  withoutMarks,
-} from "./cites.js";
+import { harmlessName, numbered, shortName, withoutAppLinks } from "./cites.js";
 import type { Step } from "./kinds.js";
 import { shortTime } from "./prompt.js";
 import type { BotTaskRow, TaskEntryRow } from "./task-store.js";
@@ -33,7 +28,7 @@ export const plainLine = (
     timesInAnswer(
       withReferences(
         withoutAppLinks(
-          withoutMarks(momentsAsWords(text), () => undefined).text,
+          numbered(momentsAsWords(text), () => undefined, "NONE").text,
         ),
         () => null,
       ),
