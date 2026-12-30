@@ -271,19 +271,19 @@ export function CallStrip({
     });
   const mine = call.people.includes(me.id);
   return (
-    <div
-      role="status"
-      className="flex shrink-0 items-center gap-3 border-b border-black/30 bg-[#1d2b2e] px-4 py-2"
-    >
+    <div className="flex shrink-0 items-center gap-3 border-b border-black/30 bg-[#1d2b2e] px-4 py-2">
       <PhoneIcon size={18} className="shrink-0 text-[var(--pc-teal)]" />
       <p className="min-w-0 flex-1 truncate text-[14px]">
-        {mine
-          ? "You are in this call on another device"
-          : call.ringing.includes(me.id)
-            ? `${nameOf(call.callerId, call.callerName)} is calling`
-            : names.length === 0
-              ? "A call is on"
-              : `${names.join(", ")} ${names.length === 1 ? "is" : "are"} in a call`}
+        {/* Without the clock, which would be read aloud every second. */}
+        <span role="status">
+          {mine
+            ? "You are in this call on another device"
+            : call.ringing.includes(me.id)
+              ? `${nameOf(call.callerId, call.callerName)} is calling`
+              : names.length === 0
+                ? "A call is on"
+                : `${names.join(", ")} ${names.length === 1 ? "is" : "are"} in a call`}
+        </span>
         <Since at={call.answeredAt} />
       </p>
       <button

@@ -21,7 +21,7 @@ vi.mock("../lib/profiles.js", () => ({
   useNames: () => (_id: string, name: string) => name,
 }));
 
-const { CallPanel } = await import("./TalkCall.js");
+const { CallPanel, CallStrip } = await import("./TalkCall.js");
 
 const me = { id: "p1", name: "Ada" } as Parameters<typeof CallPanel>[0]["me"];
 const talk = {
@@ -76,4 +76,16 @@ it("says there why a call failed, and tries again", () => {
   expect(textOf(page.find((e) => e.props.role === "status"))).toBe(problem);
   button().props.onClick();
   expect(onAgain).toHaveBeenCalledOnce();
+});
+
+it("has the clock of a call outside of what is read aloud", () => {
+  const strip = hold(() => CallStrip({ talk, call, me, onJoin: vi.fn() }));
+  expect(strip.elements().some(isClock)).toBe(true);
+  const spoken = strip.find((e) => e.props.role === "status");
+  expect(textOf(spoken)).toBe("p2 is in a call");
+  expect(
+    hold(() => spoken)
+      .elements()
+      .some(isClock),
+  ).toBe(false);
 });
