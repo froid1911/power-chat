@@ -94,7 +94,10 @@ export function useReadMarks({
     (id: string, upTo: string) => {
       if (isMarked(id, upTo)) return;
       if (soonMs === 0) return mark(id, upTo);
-      if (pending.current) clearTimeout(pending.current.timer);
+      const last = pending.current;
+      // Word of an earlier message may come after that of a later one.
+      if (last?.id === id && upTo <= last.upTo) return;
+      if (last) clearTimeout(last.timer);
       pending.current = { id, upTo, timer: setTimeout(markPending, soonMs) };
     },
     [mark, markPending, soonMs],

@@ -182,6 +182,19 @@ it("never goes back behind what was marked already", () => {
   ]);
 });
 
+it("marks up to the latest of a burst, in whatever order it is told of them", () => {
+  const { shows, read, markRead } = reader();
+  shows(at(1));
+  expect(read("a", at(5))).toBe(true);
+  vi.advanceTimersByTime(1_000);
+  expect(read("a", at(4))).toBe(true);
+  vi.advanceTimersByTime(1_500);
+  expect(markRead.mock.calls).toEqual([
+    ["a", at(1)],
+    ["a", at(5)],
+  ]);
+});
+
 it("lets what is further down wait while someone reads further up", () => {
   const { shows, change, refresh, markRead } = reader();
   shows(at(1), { atEnd: false });
