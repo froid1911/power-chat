@@ -1,4 +1,10 @@
-import { useId, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   clock,
@@ -15,7 +21,7 @@ import { botFolds, useBotFolding } from "../lib/bot-fold.js";
 import { inCall } from "../lib/lazy-app.js";
 import { onPhone } from "../lib/on-phone.js";
 import { pageLoads } from "../lib/page-loads.js";
-import { unsaved } from "../lib/unsaved.js";
+import { unsaved, useUnsaved } from "../lib/unsaved.js";
 import { voice } from "../lib/voice.js";
 import { useWide } from "../lib/wide.js";
 import { MemberChecklist } from "./MemberChecklist.js";
@@ -88,19 +94,35 @@ function MessageFields() {
 /** An installed app has no such button, and the chat can't be pulled down. */
 function ReloadField() {
   const calling = useSyncExternalStore(voice.subscribe, inCall, inCall);
+  const losing = useSyncExternalStore(
+    unsaved.subscribe,
+    unsaved.any,
+    unsaved.any,
+  );
   const [doing, setDoing] = useState<"trying" | "failed" | null>(null);
   const about = useId();
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    return () => void (isShown.current = false);
+  }, []);
   if (!onPhone()) return null;
   const reload = async () => {
     setDoing("trying");
-    if (!(await pageLoads().catch(() => false))) return setDoing("failed");
-    // A call that began meanwhile isn't dropped without a word.
-    if (inCall() && !calling) return setDoing(null);
+    const loads = await pageLoads().catch(() => false);
+    // The answer can take a while: whoever closed this meanwhile keeps the page.
+    if (!isShown.current) return;
+    if (!loads) return setDoing("failed");
+    // What began meanwhile isn't lost without a word.
+    if ((inCall() && !calling) || (unsaved.any() && !losing))
+      return setDoing(null);
     location.reload();
   };
-  const losses = [
+  const said = [
+    doing === "failed" &&
+      "This couldn't be loaded. Look at your connection, and try again.",
     calling && "This takes you out of your call.",
-    unsaved.any() &&
+    losing &&
       "Files that wait to be sent and changes you haven't saved are lost.",
   ].filter(Boolean);
   return (
@@ -112,10 +134,8 @@ function ReloadField() {
           role="status"
           className="text-[13px] leading-[1.4] text-[var(--pc-text-2)]"
         >
-          {doing === "failed"
-            ? "This couldn't be loaded. Look at your connection, and try again."
-            : losses.join(" ") ||
-              "If something looks wrong. Text you haven't sent is kept."}
+          {said.join(" ") ||
+            "If something looks wrong. Text you haven't sent is kept."}
         </p>
       </div>
       <GhostButton
@@ -157,6 +177,9 @@ export function ProfileDialog({
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState(initialColor);
   const [times, setTimes] = useState(clock.get);
+  useUnsaved(
+    name !== initialName || color !== initialColor || times !== clock.get(),
+  );
   const problem =
     checkName?.(name) ?? (error && name === initialName ? error : null);
   const submit = (e: FormEvent) => {

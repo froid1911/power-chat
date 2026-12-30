@@ -9,13 +9,24 @@ import { useEffect } from "react";
 
 function createUnsaved() {
   const held = new Set<object>();
+  const listeners = new Set<() => void>();
+  const tell = () => {
+    for (const listener of [...listeners]) listener();
+  };
   return {
     any: (): boolean => held.size > 0,
     /** Something is unsaved until the returned call. */
     hold(): () => void {
       const mine = {};
       held.add(mine);
-      return () => void held.delete(mine);
+      tell();
+      return () => {
+        if (held.delete(mine)) tell();
+      };
+    },
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }

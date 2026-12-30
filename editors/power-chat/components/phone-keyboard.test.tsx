@@ -54,7 +54,8 @@ afterEach(() => vi.unstubAllGlobals());
 
 const { MessageMenu } = await import("./MessageMenu.js");
 const { placePopover } = await import("./EmojiPicker.js");
-const { RenownProfileDialog } = await import("./Dialogs.js");
+const { ProfileDialog, RenownProfileDialog } = await import("./Dialogs.js");
+const { unsaved } = await import("../lib/unsaved.js");
 const nothing = () => undefined;
 
 it("keeps the menu of a message beside it when the keyboard goes", () => {
@@ -95,11 +96,12 @@ it("puts the emoji over the keyboard, also for a message that is under it", () =
   expect(top + height).toBeLessThanOrEqual(578);
 });
 
-const profile = () => {
-  const dialog = draw(RenownProfileDialog, {
+const profile = (
+  dialog = draw(RenownProfileDialog, {
     ...{ userId: "0xab12", name: "Ann", color: "#ffb547", names: [] },
     ...{ chosen: null, editUrl: null, onChoose: nothing, onClose: nothing },
-  });
+  }),
+) => {
   const field = dialog.find(
     ({ type }) => typeof type === "function" && type.name === "ReloadField",
   )!;
@@ -109,6 +111,8 @@ const texts = (field: ReturnType<typeof profile>) =>
   field.now().map(({ props }) => props.children);
 const press = (field: ReturnType<typeof profile>) =>
   (field.find(({ props }) => !!props.onClick)!.props.onClick as () => void)();
+const LOST =
+  "Files that wait to be sent and changes you haven't saved are lost.";
 const rest = () => new Promise((done) => setTimeout(done, 0));
 
 it("reloads from one's own settings on a phone, where nothing else does", async () => {
@@ -145,4 +149,73 @@ it("says that it ends a call, also one that began meanwhile", async () => {
   press(field);
   await rest();
   expect(reload).toHaveBeenCalledOnce();
+});
+
+it("keeps the page of somebody who closed the profile meanwhile", async () => {
+  loads.mockResolvedValue(true);
+  call.phase = "connected";
+  const field = profile();
+  press(field);
+  field.end();
+  await rest();
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it("says that something is lost, also what began meanwhile", async () => {
+  loads.mockResolvedValue(true);
+  const field = profile();
+  press(field);
+  const sent = unsaved.hold();
+  await rest();
+  expect(reload).not.toHaveBeenCalled();
+  expect(texts(field)).toContain(LOST);
+  loads.mockResolvedValueOnce(false);
+  press(field);
+  await rest();
+  expect(texts(field)).toContain(
+    `This couldn't be loaded. Look at your connection, and try again. ${LOST}`,
+  );
+  press(field);
+  await rest();
+  expect(reload).toHaveBeenCalledOnce();
+  sent();
+});
+
+it("says that a guest's profile isn't saved yet, for as long as that is so", () => {
+  const dialog = draw(ProfileDialog, {
+    ...{ initialName: "Ann", initialColor: "#ffb547", firstRun: false },
+    ...{ onSave: nothing, onClose: nothing },
+  });
+  const field = profile(dialog);
+  const told = vi.fn();
+  const stop = unsaved.subscribe(told);
+  const name = (value: string) =>
+    (
+      dialog.find(({ props }) => props.placeholder === "Ada Lovelace")!.props
+        .onChange as (e: object) => void
+    )({ target: { value } });
+  const set = (part: string, to: string) =>
+    (
+      dialog.find(
+        ({ type }) => typeof type === "function" && type.name === part,
+      )!.props.onChange as (to: string) => void
+    )(to);
+  const changes = [
+    [() => name("Anna"), () => name("Ann")],
+    [() => set("Swatches", "#3dd6c4"), () => set("Swatches", "#ffb547")],
+    [() => set("ClockField", "24h"), () => set("ClockField", "auto")],
+  ];
+  for (const [change, back] of changes) {
+    told.mockClear();
+    change();
+    expect(told).toHaveBeenCalledOnce();
+    expect(texts(field)).toContain(LOST);
+    back();
+    expect(told).toHaveBeenCalledTimes(2);
+    expect(texts(field)).not.toContain(LOST);
+  }
+  name("Anna");
+  dialog.end();
+  expect(unsaved.any()).toBe(false);
+  stop();
 });
