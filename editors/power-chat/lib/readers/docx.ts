@@ -1137,9 +1137,10 @@ function collectTextBoxes(
     )
       continue;
     if (child.name === "txbxContent") {
+      if (!takePart(run)) continue;
       const blocks: DocxBlock[] = [];
       layoutContainer(child, prompt, run, (block) => blocks.push(block));
-      if (takePart(run)) boxes.push(blocks);
+      boxes.push(blocks);
       continue;
     }
     collectTextBoxes(child, prompt, run, boxes);
@@ -1528,9 +1529,10 @@ function readRun(
           break;
         }
         case "txbxContent": {
+          if (!takePart(run)) break;
           const blocks: DocxBlock[] = [];
           layoutContainer(child, prompt, run, (block) => blocks.push(block));
-          if (takePart(run)) boxes.push(blocks);
+          boxes.push(blocks);
           break;
         }
         default:
@@ -1581,9 +1583,10 @@ function readInline(
           onPageBreak,
         );
     } else if (child.name === "txbxContent") {
+      if (!takePart(run)) continue;
       const blocks: DocxBlock[] = [];
       layoutContainer(child, prompt, run, (block) => blocks.push(block));
-      if (takePart(run)) boxes.push(blocks);
+      boxes.push(blocks);
     } else if (child.name === "oMath" || child.name === "oMathPara") {
       const style = runStyle(baseRun, prompt);
       readFormula(child, "baseline", (text, position) => {

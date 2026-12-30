@@ -2284,6 +2284,23 @@ describe("what Word shows and a simple reader would lose", () => {
     }
   });
 
+  it("keeps a text box that is cut, up to where it ends", async () => {
+    const box = `<w:txbxContent><w:p><w:r>${"<w:tab/>".repeat(50_000)}</w:r></w:p></w:txbxContent>`;
+    for (const each of [
+      box,
+      `<w:r>${box}</w:r>`,
+      `<w:r><w:pict>${box}</w:pict></w:r>`,
+    ]) {
+      const layout = await layoutOf({ body: para(each) });
+      expect(layout.cut).toBe(true);
+      const { boxes } = firstParagraph(layout);
+      expect(boxes).toHaveLength(1);
+      const [inside] = boxes[0] as DocxParagraph[];
+      // The box itself is a part as well.
+      expect(inside.inlines).toHaveLength(DOCX_MOST_PARTS - 1);
+    }
+  });
+
   it("ends where marks of notes would be too many", async () => {
     const layoutWith = (marks: number) =>
       layoutOf({
