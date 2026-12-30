@@ -75,4 +75,13 @@ describe("the field in which a message is changed", () => {
     await rest();
     expect(onClose).toHaveBeenCalledOnce();
   });
+
+  it("closes on Escape, but not while a keyboard puts words together", async () => {
+    const onClose = vi.fn();
+    const field = edit({ content: "Hello", onSave: vi.fn(), onClose });
+    await field.press("Escape", true);
+    expect(onClose).not.toHaveBeenCalled();
+    await field.press("Escape");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
 });

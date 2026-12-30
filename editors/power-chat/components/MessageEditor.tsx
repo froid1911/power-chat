@@ -53,7 +53,8 @@ export function MessageEditor({
             e.preventDefault();
             void save();
           }
-          if (e.key === "Escape") onClose();
+          // While a keyboard puts words together, it only drops those.
+          if (e.key === "Escape" && !e.nativeEvent.isComposing) onClose();
         }}
         // For browsers that don't size a field by its content.
         rows={Math.min(8, draft.split("\n").length)}
