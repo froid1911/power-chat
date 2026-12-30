@@ -154,6 +154,16 @@ describe("the page", () => {
     expect(all.every((worker) => worker.gone)).toBe(true);
   });
 
+  it("knows the videos of special cameras, which have no type", async () => {
+    const open: string[] = [];
+    const { start } = workers((job) => void open.push(job.file.name));
+    const make = createMaker(load, start);
+    for (const name of ["a.insv", "b.LRV", "c.3gp", "d.jpg"])
+      void make(job(fileOf(name, "")), options());
+    await later();
+    expect(open).toEqual(["a.insv", "d.jpg"]);
+  });
+
   it("stops at once when someone cancels, and says how far it is", async () => {
     const stop = new AbortController();
     const { all, start } = workers((_, say) =>

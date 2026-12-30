@@ -125,7 +125,8 @@ export function createMaker(
   return (job: Job, options: Options): Promise<Outcome> => {
     const { type, name } = job.file;
     const isVideo =
-      type.startsWith("video/") || /\.(mp4|m4v|mov|webm|mkv)$/i.test(name);
+      type.startsWith("video/") ||
+      /\.(mp4|m4v|mov|webm|mkv|3gp|insv|lrv)$/i.test(name);
     const lane = isVideo ? "video" : "picture";
     const before = lanes.get(lane);
     if (before) options.onProgress({ part: 0, doing: "waits" });
