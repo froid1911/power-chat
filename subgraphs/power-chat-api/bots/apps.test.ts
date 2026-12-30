@@ -477,6 +477,32 @@ describe("records", () => {
     expect(rowsIn(all).map(({ name }) => name)).toEqual(["Ferris Halden"]);
   });
 
+  it("say that a kind is empty, not that the whole app is", async () => {
+    const chat = await ready();
+    const [note, plan] = ["acme/note", "acme/plan"];
+    chat.apps.add({
+      id: "papers",
+      name: "Papers",
+      records: [note, plan].map((type) => ({
+        id: type,
+        type,
+        name: `A ${type}`,
+        changedAt: "2026-12-01T10:00:00.000Z",
+        state: { a: 1 },
+      })),
+    });
+    await chat.connect("papers", null, [note, plan]);
+    const papers = chat.apps.drives.get("papers");
+    papers?.records?.pop();
+    const find = (more: object) =>
+      chat.tool("find_records", { app: "Papers", ...more });
+    expect(await find({ kind: "plan" })).toMatch(/of this kind.*other kinds/);
+    papers?.records?.pop();
+    expect(await find({ kind: "plan" })).toBe(
+      "There is nothing in it that you can read.",
+    );
+  });
+
   it("leave out what a person kept from AI in Grants", async () => {
     const chat = await ready();
     const passage =

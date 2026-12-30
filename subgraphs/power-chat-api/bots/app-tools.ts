@@ -426,8 +426,11 @@ export class AppTools {
         words,
       );
       if (records.length === 0) {
-        return words
-          ? "Nothing was found. Try other words, or none to see what there is."
+        if (words) {
+          return "Nothing was found. Try other words, or none to see what there is.";
+        }
+        return open.length > 0
+          ? "There is nothing of this kind in it that you can read, but there is of other kinds."
           : "There is nothing in it that you can read.";
       }
       const first = records.slice(0, RECORDS);
