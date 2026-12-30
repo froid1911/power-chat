@@ -25,6 +25,8 @@ export function pageName(code: string): string {
     .replace(/\s+/g, " ")
     .replace(/^[\s.]+/, "")
     .slice(0, 60)
+    // Half an emoji, where the cut went through one.
+    .replace(/\p{Cs}$/u, "")
     .trim();
   return `${name || "page"}.html`;
 }

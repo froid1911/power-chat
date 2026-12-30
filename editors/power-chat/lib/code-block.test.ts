@@ -29,6 +29,8 @@ it("names a page after its title, as a file can be called", async () => {
   expect(nameOf("../../a:b?\u202Egpj.exe")).toBe("a b gpj.exe.html");
   expect(nameOf("Cats &amp; dogs")).toBe("Cats & dogs.html");
   expect(nameOf("")).toBe("page.html");
+  // The cut falls into an emoji, which goes as a whole.
+  expect(nameOf(`${"a".repeat(59)}🎉 party`)).toBe(`${"a".repeat(59)}.html`);
   const { file, bytes } = pageFile("<p>ü</p>");
   expect(file).toMatchObject({ fileName: "page.html", mimeType: "text/html" });
   expect([file.sizeBytes, await bytes.text()]).toEqual([9, "<p>ü</p>"]);
