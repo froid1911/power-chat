@@ -649,6 +649,8 @@ function Foot({
         : await desk.add(task, words);
     setSending(false);
     if (!taken) return;
+    // Here too: the room may be closed by now, and keeps nothing any more.
+    if (drafts.get(key).trim() === words) drafts.set(key, "");
     // What was typed meanwhile stays.
     setText((now) => (now.trim() === words ? "" : now));
     onSent();

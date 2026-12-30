@@ -1,8 +1,10 @@
 /** What a click does around bots, now and later, without a browser. */
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { BotChange } from "../lib/api.js";
+import type { BotChange, BotTask } from "../lib/api.js";
+import { drafts } from "../lib/drafts.js";
 import { type Drawn, hold } from "../lib/held-hooks.js";
+import { TaskDeskContext } from "../lib/task-desk.js";
 
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
@@ -20,6 +22,7 @@ vi.mock("../lib/back.js", () => ({
 }));
 const now = vi.hoisted(() => ({
   change: null as unknown,
+  task: null as unknown,
   api: { decideBotChange: vi.fn(async () => ({})) },
 }));
 vi.mock("../lib/chat.js", async (real) => ({
@@ -27,14 +30,22 @@ vi.mock("../lib/chat.js", async (real) => ({
   useChat: () => ({
     ...{ api: now.api, me: { id: "0x1" }, writer: "w", features: {} },
     changes: { take: () => undefined, look: async () => undefined },
+    rooms: {},
   }),
   useBotChange: () => now.change,
+  useBotTask: () => now.task,
+  useBotRoom: () => ({
+    room: { task: now.task, entries: [] },
+    failed: false,
+  }),
 }));
 vi.stubGlobal("document", { activeElement: null });
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
+const { BotTaskRoom } = await import("./BotTaskRoom.js");
 const { ChangeCard } = await import("./ChangeCard.js");
 
+const nothing = () => undefined;
 /** The part of that name in what `draw` draws, held by itself. */
 const partOf = (draw: () => ReactNode, name: string) => {
   const { type, props } = hold(draw).find(
@@ -44,6 +55,48 @@ const partOf = (draw: () => ReactNode, name: string) => {
 };
 const says = (label: string) => (element: Drawn) =>
   element.props["aria-label"] === label || element.props.children === label;
+
+describe("the box of a longer task", () => {
+  const key = "w|task|r1";
+  const task = {
+    ...{ id: "r1", botId: "bot:1", serverId: "s", channelId: "general" },
+    ...{ title: "Prices compared", state: "WORKING", steps: [], files: 0 },
+    ...{ askerId: "0x1", askerName: "Tom", costUsd: 0, workedSeconds: 1 },
+    ...{ startedAt: "2026-12-26T10:00:00.000Z", ask: null, doing: null },
+  } as unknown as BotTask;
+  /** Sends what is there, and closes the room before the server answers. */
+  const leave = async (taken: boolean, meanwhile?: string) => {
+    now.task = task;
+    let answer = nothing as (taken: boolean) => void;
+    const add = () => new Promise<boolean>((done) => (answer = done));
+    const may = () => ({ stop: true, answer: false, add: true });
+    Object.assign(TaskDeskContext, {
+      _currentValue: { may, add, isMine: () => true, answering: null },
+    });
+    drafts.set(key, "Also the deposit ");
+    const room = () =>
+      BotTaskRoom({
+        ...{ taskId: "r1", colorOf: () => null },
+        who: { name: "Tom", former: [], others: [] },
+        ...{ onClose: nothing, onJump: nothing },
+      });
+    hold(partOf(partOf(room, "Inside"), "Foot"))
+      .find(says("Send to the task"))
+      .props.onClick();
+    if (meanwhile) drafts.set(key, meanwhile);
+    answer(taken);
+    await new Promise((done) => setTimeout(done));
+    return drafts.get(key);
+  };
+
+  it("is empty when one comes back, once its words were taken", async () => {
+    expect(await leave(true)).toBe("");
+  });
+  it("keeps words that weren't taken, or that came later", async () => {
+    expect(await leave(false)).toBe("Also the deposit ");
+    expect(await leave(true, "And the tax")).toBe("And the tax");
+  });
+});
 
 describe("a change that can't be undone", () => {
   const clock = vi.spyOn(performance, "now");
