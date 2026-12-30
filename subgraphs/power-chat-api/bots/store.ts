@@ -580,11 +580,9 @@ export function runsOf(
     .where("bot_id", "=", botId)
     .where("trial", "=", false);
   if (before) query = query.where("at", "<", before);
-  return query
-    .orderBy("at", "desc")
-    .orderBy("id", "desc")
-    .limit(RUNS_A_PAGE)
-    .execute();
+  // The next page begins before the last moment here, so all of that moment
+  // has to be on this one.
+  return query.orderBy("at", "desc").fetch(RUNS_A_PAGE, "with ties").execute();
 }
 
 /** What nobody finished, the oldest first: as after a restart. */

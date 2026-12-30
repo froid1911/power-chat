@@ -489,6 +489,30 @@ describe("after a restart", () => {
     expect(await results(all, id)).toEqual(["ANSWERED", "FAILED"]);
   });
 
+  it("shows each run once, also those of one moment at the end of a page", async () => {
+    const all = await standIn();
+    const id = await all.make();
+    await all.ask("general-id", "cleo", "@Fred hi");
+    const [{ id: first }] = await all.runs(id);
+    const run = await runById(all.db, first);
+    if (!run) throw new Error("no run");
+    for (let i = 1; i <= 52; i++) {
+      // The 50th and the 51st, counted from the newest, are of one moment.
+      const at = new Date(START - (i > 49 ? i - 1 : i) * 1000).toISOString();
+      await addRun(all.db, { ...run, id: `run-${i}`, at });
+    }
+    const seen: string[] = [];
+    let before: string | null = null;
+    for (;;) {
+      const page = await all.bots.runs(all.by("ann"), id, before);
+      if (page.length === 0) break;
+      seen.push(...page.map((one) => one.id));
+      before = page[page.length - 1].at;
+    }
+    expect(seen).toHaveLength(53);
+    expect(new Set(seen).size).toBe(53);
+  });
+
   it("doesn't say that nothing goes on before it has looked", async () => {
     const all = await standIn();
     await all.make();
