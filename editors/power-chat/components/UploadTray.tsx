@@ -43,6 +43,12 @@ function making(item: PendingUpload): string {
 
 const percent = (part: number) => `${Math.round(part * 100)}%`;
 
+/** What its bar measures, for a screen reader. */
+function barOf({ status, chosen, name }: PendingUpload): string {
+  if (status !== "making") return `Uploading ${name}`;
+  return `${chosen === "original" ? "Getting ready" : "Making smaller"}: ${name}`;
+}
+
 /** What is happening with a file, or its size. */
 export function stateOf(item: PendingUpload): string {
   if (item.status === "making") return making(item);
@@ -54,8 +60,9 @@ export function stateOf(item: PendingUpload): string {
 }
 
 /** What a screen reader hears: once for each step, not for each percent. */
-function heard(item: PendingUpload): string {
-  if (item.status === "making") return `${item.name}: making it smaller`;
+export function heard(item: PendingUpload): string {
+  if (item.status === "making")
+    return `${item.name}: ${item.chosen === "original" ? "getting it ready" : "making it smaller"}`;
   if (item.status === "asks") return `${item.name}: ${ASKS}`;
   if (item.status === "error")
     return `${item.name}: ${item.error}${item.help ? ` ${item.help}` : ""}`;
@@ -177,7 +184,7 @@ export function UploadTray({
                 <span
                   className="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/40"
                   role="progressbar"
-                  aria-label={`${item.status === "making" ? "Making smaller:" : "Uploading"} ${item.name}`}
+                  aria-label={barOf(item)}
                   aria-valuenow={Math.round(item.progress * 100)}
                   aria-valuemin={0}
                   aria-valuemax={100}

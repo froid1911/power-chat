@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment, ChatMessage } from "../lib/api.js";
 
 import type { PendingUpload } from "../lib/uploads.js";
-import { UploadTray } from "./UploadTray.js";
+import { heard, UploadTray } from "./UploadTray.js";
 
 const has = vi.hoisted(() => {
   vi.stubGlobal("window", { addEventListener: () => undefined });
@@ -102,6 +102,32 @@ describe("how wide a file is in a message", () => {
     expect(html).toContain("blob:clip#t=");
     expect(html).toContain('preload="metadata"');
     expect(html.toLowerCase()).toContain("playsinline");
+  });
+  it("tells a screen reader what it shows of a file that is made ready", () => {
+    const noop = () => {};
+    const said = (chosen: PendingUpload["chosen"]) => {
+      const item = {
+        ...{ key: "p", name: "a.jpg", type: "image/jpeg", size: 500 },
+        ...{ status: "making", progress: 0, chosen },
+      } as PendingUpload;
+      const html = renderToStaticMarkup(
+        <UploadTray
+          items={[item]}
+          onRemove={noop}
+          onChoose={noop}
+          onSendAsIs={noop}
+        />,
+      );
+      return [heard(item), /progressbar" aria-label="([^"]*)"/.exec(html)?.[1]];
+    };
+    expect(said("original")).toEqual([
+      "a.jpg: getting it ready",
+      "Getting ready: a.jpg",
+    ]);
+    expect(said("small")).toEqual([
+      "a.jpg: making it smaller",
+      "Making smaller: a.jpg",
+    ]);
   });
 });
 
