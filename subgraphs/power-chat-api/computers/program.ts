@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "689c22897fa9209164b01b7b54353bc12f5f3ffb52544764f6447c9722bade4c";
+  "d181344950d0c236d9d8d6bc8d79a8e7318568d385f90e65dea58cd37a7144d7";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -2228,8 +2228,12 @@ function openTerminal(onCtrlC) {
   }
   async function ask(question) {
     const input = open();
-    input.setPrompt(\`  \${question} \`);
-    input.prompt();
+    if (hasEnded) {
+      process.stdout.write(\`  \${question} \`);
+    } else {
+      input.setPrompt(\`  \${question} \`);
+      input.prompt();
+    }
     const early = typed.shift();
     const line = early !== undefined ? early : hasEnded ? null : await new Promise((resolve) => {
       take = resolve;

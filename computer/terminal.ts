@@ -39,8 +39,13 @@ export function openTerminal(onCtrlC: () => void): Terminal {
 
   async function ask(question: string): Promise<string> {
     const input = open();
-    input.setPrompt(`  ${question} `);
-    input.prompt();
+    if (hasEnded) {
+      // A closed input throws at a prompt, and what was typed before counts.
+      process.stdout.write(`  ${question} `);
+    } else {
+      input.setPrompt(`  ${question} `);
+      input.prompt();
+    }
     const early = typed.shift();
     const line =
       early !== undefined

@@ -342,6 +342,32 @@ it("tells Power Chat when it is ended at the question", async () => {
   expect(all.chat.isGone()).toBe(true);
 });
 
+it("goes by what was typed before its input ended", async () => {
+  const all = await world();
+  const program = all.run("link", all.chat.base, CODE);
+  await program.sees("Is this your bot?");
+  program.type("y");
+  await program.sees('Press "Allow"');
+  program.type("1");
+  program.child.stdin.end();
+  all.chat.allow();
+  await signIn(all, program);
+  await program.sees("Ada can think now.");
+});
+
+it("says that there was no answer when its input ended before", async () => {
+  const all = await world();
+  const program = all.run("link", all.chat.base, CODE);
+  await program.sees("Is this your bot?");
+  program.type("y");
+  program.child.stdin.end();
+  await program.sees('Press "Allow"');
+  all.chat.allow();
+  expect(await program.ended).toBe(1);
+  expect(program.printed()).toContain("There was no answer");
+  expect(program.printed()).not.toContain("That didn't work");
+});
+
 it("tells Power Chat when a model goes away", async () => {
   const all = await world();
   const { chat, model } = all;
