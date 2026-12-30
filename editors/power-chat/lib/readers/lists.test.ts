@@ -44,4 +44,7 @@ it("shows the signs of the font Symbol as what they are", () => {
   expect(lettersAsSymbols("m = 10-3 \u2264", "Symbol")).toBe("μ = 10−3 ≤");
   expect(lettersAsSymbols("·", "Symbol")).toBe("•");
   expect(symbolsIn("\uf0a3")).toBe("•");
+  expect(signsIn("\uf061\uf020\uf062", "Symbol")).toBe("α β");
+  expect(lettersAsSymbols("\uf061\uf020\uf062", "Symbol")).toBe("α β");
+  expect(signsIn("\uf0fc\uf020\uf0fc", "Wingdings")).toBe("✓ ✓");
 });

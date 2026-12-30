@@ -46,6 +46,7 @@ export function asRoman(value: number): string {
 
 /** Signs of the font Wingdings, which phones don't have, and the dot of Symbol. */
 const SYMBOLS: Partial<Record<number, string>> = {
+  0xf020: " ",
   0xf0b7: "•",
   0xf0a7: "▪",
   0xf0d8: "➢",
