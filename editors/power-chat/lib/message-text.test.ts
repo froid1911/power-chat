@@ -213,6 +213,13 @@ describe("the blocks of a message", () => {
     ]);
   });
 
+  it("reads a quote with a line end of another kind in it", () => {
+    for (const end of ["\r", "\u2028", "\u2029"])
+      expect(read(`> a${end}b`, "> c", "No")).toEqual([
+        ...["quote", `  text ${JSON.stringify(`a${end}b\nc`)}`, 'text "No"'],
+      ]);
+  });
+
   it("reads tables", () => {
     expect(
       read(

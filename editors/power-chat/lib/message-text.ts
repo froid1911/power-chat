@@ -198,7 +198,8 @@ const withoutLinks = (pieces: Piece[]): Piece[] =>
 
 const HEADING = /^[ \t]{0,3}(#{1,6})[ \t]+(\S.*?)(?:[ \t]+#+)?[ \t]*$/;
 const ITEM = /^([ \t]*)(?:[-*]|(\d{1,9})[.)])[ \t]+(\S.*)$/;
-const QUOTE = /^[ \t]{0,3}>(?:[ \t](.*)|(>.*)|)$/;
+/** Takes every line that begins a quote, also one with a \r or U+2028 in it. */
+const QUOTE = /^[ \t]{0,3}>(?:[ \t](.*)|(>.*)|)$/s;
 const RULE = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const UNDER_HEAD =
   /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
