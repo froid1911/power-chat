@@ -604,10 +604,13 @@ async function follow(
 ): Promise<void> {
   const { db, now } = deps;
   // A recorder that is gone for good must not hold up everyone's text.
-  const found = await recorded(deps, file).catch((error: unknown) => {
-    if (row.give_up_at && Date.parse(row.give_up_at) <= now()) return null;
-    throw error;
-  });
+  const isGivenUp =
+    row.give_up_at !== null && Date.parse(row.give_up_at) <= now();
+  const unlessGivenUp = (error: unknown) => {
+    if (!isGivenUp) throw error;
+    return null;
+  };
+  const found = await recorded(deps, file).catch(unlessGivenUp);
   if (!found && now() - Date.parse(file.created_at) < START_LOST_MS) return;
   let startedAt = file.started_at;
   if (found?.state === "RUNNING") {
@@ -617,9 +620,9 @@ async function follow(
       started_at: startedAt,
     });
     if (row.state !== "RECORDING") {
-      await deps.recorder.stop(found.egressId);
+      await deps.recorder.stop(found.egressId).catch(unlessGivenUp);
     }
-    return;
+    if (!isGivenUp) return;
   }
   const end = row.ended_at ? Date.parse(row.ended_at) : now();
   /** Where the recorder doesn't say how long a file is: at most so long. */
@@ -640,7 +643,7 @@ async function follow(
   }
   // The voice server restarted and forgot it. The recorder then ends the file
   // and stores it by itself; without its time the text couldn't be placed.
-  if (!found && startedAt) {
+  if ((!found || found.state === "RUNNING") && startedAt) {
     await setFile(db, file, {
       state: "STORED",
       length_ms: upToNow(Date.parse(startedAt)),

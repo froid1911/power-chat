@@ -837,6 +837,34 @@ describe("a recorder or voice server in trouble", () => {
     expect(await lines()).toHaveLength(2);
   });
 
+  it.each([
+    ["takes the stop and never ends", () => Promise.resolve()],
+    ["refuses the stop", () => Promise.reject(new Error("no answer"))],
+  ])("doesn't wait for good for one that %s", async (_, stop) => {
+    world.enter("ann", "bob");
+    await agree("ann");
+    await agree("bob");
+    await step(2);
+    world.end("bob", sound(2));
+    world.deps.recorder.stop = stop;
+    await stopRecording(world.db, id, world.time);
+    world.time += GIVE_UP_MS - MINUTE;
+    await step(2);
+    expect((await row())?.state).toBe("TRANSCRIBING");
+    world.time += MINUTE;
+    await step(2);
+    expect((await row())?.state).toBe("INCOMPLETE");
+    expect((await lines()).map((l) => l.speakerId)).toEqual(["bob"]);
+    expect(await transcribe(world.deps)).toBe(false);
+    // Its file may have come in all the same.
+    const anns = (await files()).find((f) => f.user_id === "ann")!;
+    world.files.set(anns.storage_key, sound(2));
+    expect(await tryAgain(world.db, id, world.time)).toBe(true);
+    await step(2);
+    expect((await row())?.state).toBe("READY");
+    expect(await lines()).toHaveLength(2);
+  });
+
   it("keeps a file the voice server forgot", async () => {
     world.enter("ann");
     await agree("ann");
