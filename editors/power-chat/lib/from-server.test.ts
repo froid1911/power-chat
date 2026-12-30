@@ -170,7 +170,7 @@ beforeEach(() => {
       ? Promise.reject(new Error("Document not found: lost"))
       : Promise.resolve(
           id === "office"
-            ? drive("office", "", ["plan", "lost", "fresh"], 5)
+            ? drive("office", "", ["plan", "lost", "fresh", "other"], 5)
             : `there: ${id}`,
         );
   Object.assign(server, {
@@ -255,6 +255,131 @@ it("our open drive is read and written there, everything else here", async () =>
     "there: plan",
   ]);
   expect(client.read.newDocument("some/type")).toBe("new here");
+});
+
+it("the drive that opens is there at once, and new as soon as the server says so", async () => {
+  let answer = (_: unknown) => {};
+  server.get.mockImplementation((id: string) =>
+    id === "office"
+      ? new Promise((resolve) => (answer = resolve))
+      : Promise.resolve(`there: ${id}`),
+  );
+  serveFromServer("power-chat");
+  await open("office");
+  const { reactorClient: client, documentCache: cache } = store;
+  const listed = store.drives[0];
+  expect(await client.get("office")).toBe(listed);
+  // Only the drive itself: nothing else is taken for it.
+  expect(await client.get("plan")).toBe("there: plan");
+  cache.documents.set("office", { value: listed });
+  expect(cache.get).not.toHaveBeenCalled();
+  answer(drive("office", "", ["plan", "fresh"], 5));
+  await soon();
+  expect(cache.get).toHaveBeenCalledExactlyOnceWith("office", true);
+  // From then on the server is asked.
+  server.get.mockImplementation(() => Promise.resolve("there: office"));
+  expect(await client.get("office")).toBe("there: office");
+});
+
+it("without the server the drive that opens shows as Connect has it", async () => {
+  server.get.mockImplementation(() => new Promise(() => {}));
+  serveFromServer("power-chat");
+  await open("office");
+  expect((await store.reactorClient.get("office")).header.id).toBe("office");
+});
+
+it("from one of our drives to another, that one is looked at anew", async () => {
+  remotes.push(remote("studio"));
+  put("drives", [...store.drives, drive("studio", "power-chat", ["a"])]);
+  serveFromServer("power-chat");
+  await open("office");
+  server.get.mockClear();
+  server.get.mockImplementation(() =>
+    Promise.resolve(drive("studio", "", ["a", "b"], 3)),
+  );
+  await open("studio");
+  expect(server.get).toHaveBeenCalledExactlyOnceWith("studio");
+  await open("studio");
+  expect(server.get).toHaveBeenCalledOnce();
+});
+
+const paper = (id: string, revision: number) => ({
+  header: { id, revision: { global: revision } },
+});
+/** Shows these in our drive, goes to another app, and comes back. */
+const comeBack = async (...shown: ReturnType<typeof paper>[]) => {
+  serveFromServer("power-chat");
+  await open("office");
+  for (const doc of shown)
+    store.documentCache.documents.set(doc.header.id, { value: doc });
+  await open("private");
+  server.get.mockClear();
+  let answer = (_: Record<string, number | null>) => {};
+  vi.mocked(fetch).mockImplementation((_, sent) => {
+    const { variables } = JSON.parse(sent!.body as string);
+    return new Promise((resolve) => {
+      answer = (there) =>
+        resolve(
+          new Response(
+            JSON.stringify({
+              data: Object.fromEntries(
+                Object.values(variables as Record<string, string>).map(
+                  (id, i) => [
+                    `d${i}`,
+                    there[id] == null
+                      ? null
+                      : {
+                          document: {
+                            revisionsList: [
+                              { scope: "global", revision: there[id] },
+                            ],
+                          },
+                        },
+                  ],
+                ),
+              ),
+            }),
+          ),
+        );
+    });
+  });
+  await open("office");
+  return async (there: Record<string, number | null>) => {
+    answer(there);
+    await soon();
+  };
+};
+
+it("an app that opens again shows at once what it showed last", async () => {
+  const [plan, fresh] = [paper("plan", 2), paper("fresh", 1)];
+  const says = await comeBack(plan, fresh);
+  const { reactorClient: client, documentCache: cache } = store;
+  expect(await client.get("plan")).toBe(plan);
+  expect(await client.getMany(["plan", "other", "fresh"])).toEqual([
+    plan,
+    "there: other",
+    fresh,
+  ]);
+  expect(server.get).not.toHaveBeenCalledWith("plan");
+  cache.documents.set("plan", { value: plan });
+  cache.documents.set("fresh", { value: fresh });
+  await says({ plan: 3, fresh: 1 });
+  // Only what changed is loaded anew.
+  expect(cache.get.mock.calls).toEqual([["plan", true]]);
+  expect(await client.get("fresh")).toBe("there: fresh");
+});
+
+it("what the server doesn't give any more doesn't stay", async () => {
+  const says = await comeBack(paper("plan", 2));
+  const { documentCache: cache } = store;
+  cache.documents.set("plan", { value: paper("plan", 2) });
+  await says({ plan: null });
+  expect(cache.get.mock.calls).toEqual([["plan", true]]);
+  // Connect's cache drops what is refused as it is asked for again.
+  cache.documents.delete("plan");
+  await open("private");
+  await open("office");
+  expect(await store.reactorClient.get("plan")).not.toEqual(paper("plan", 2));
 });
 
 it("asks there for what isn't known here yet, and here for what never got there", async () => {
