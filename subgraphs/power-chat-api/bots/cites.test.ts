@@ -123,6 +123,58 @@ it("leaves empty lists and values in code, and drops what says that there is not
   ]);
 });
 
+it("reads a page and a table as text, whatever they are written in", () => {
+  const page = (words: string) =>
+    `<main class="pc-page"><p>${words}</p><pre>x = [[]]</pre></main>`;
+  const none = "No lead [[None]], no date [[]], no sum [[-]].";
+  const block = (language: string, text: string) =>
+    `\`\`\`${language}\n${text}\n\`\`\``;
+  expect(
+    write(
+      [
+        block("html", page(none)),
+        block("csv", "Lead,none yet [[]]"),
+        block("markdown", "No lead [[null]]"),
+        block("html", page("It ends in 2028 [d1]")),
+      ].join("\n"),
+    ).content.split("\n\n**From")[0],
+  ).toBe(
+    [
+      block("html", page("No lead, no date, no sum.")),
+      block("csv", "Lead,none yet"),
+      block("markdown", "No lead"),
+      block("html", page("It ends in 2028 [1]")),
+    ].join("\n"),
+  );
+  const script = '<script>x = [d2]</script><i data-of="[d2]">a < b</i>';
+  const { files, docs } = write("Here", {
+    files: [
+      file("a.html", `<title>Leads [[None]]</title>${page(none)}`),
+      file("b.htm", `${page("It ends in 2028 [d1]")}${script}`),
+      file("a.csv", "Lead,none yet [[]]"),
+    ],
+  });
+  expect(files.map(({ text }) => text)).toEqual([
+    `<title>Leads</title>${page("No lead, no date, no sum.")}`,
+    `${page("It ends in 2028")}${script}`,
+    "Lead,none yet",
+  ]);
+  expect(docs).toEqual(["doc-one"]);
+});
+
+it("leaves every value of a table in its column", () => {
+  const rows = ["[d1]", "[[d2]]", "[[]]", "[[none]]", "a [d3]"];
+  const table = (sources: string[]) =>
+    sources.map((source) => `Lease\t${source}\t2028`).join("\n");
+  const { files, docs } = write("Here", {
+    files: [file("a.tsv", table(rows))],
+  });
+  expect(files[0].text).toBe(table(["", "", "", "", "a"]));
+  expect(docs).toEqual(["doc-one", "doc-two", "doc-lead"]);
+  const block = "```\nLease\t[[none]]\t2028\n```";
+  expect(write(block).content).toBe("```\nLease\t\t2028\n```");
+});
+
 it("puts only the number into code in a line, where a link is shown as it is written", () => {
   const { content, docs } = write(
     "Set `lease [[d1]]` and ``a ` [[d2]]``, as said [[d1]].",

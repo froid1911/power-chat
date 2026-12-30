@@ -1,5 +1,6 @@
 /** The AI's last words, its charts and its files, as they are posted. */
 import type { Seen } from "../../../editors/power-chat/lib/moments.js";
+import { extensionOf } from "../attachments.js";
 import { timesInAnswer, timesInCode, timesInPage } from "./write-times.js";
 import type { AppDoc } from "./apps.js";
 import {
@@ -58,11 +59,10 @@ function withoutLinks(
   if (file.width !== undefined) return { file, docs: [] };
   const written = new TextDecoder().decode(file.bytes);
   const text = drawnIntoFile(file.fileName, written, charts);
-  const isTable = /\.[ct]sv$/i.test(file.fileName);
   const [, end] = /\.(md|txt)$/i.exec(file.fileName) ?? [];
   let made: Numbered;
   // Code takes no list of sources.
-  if (!end) made = withoutMarks(text, named, isTable);
+  if (!end) made = withoutMarks(text, named, extensionOf(file.fileName));
   else {
     const how = end.toLowerCase() === "md" ? "MARKDOWN" : "PLAIN";
     made = withTitles(plain(text), named, how);

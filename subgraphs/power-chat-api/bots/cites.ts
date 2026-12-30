@@ -5,6 +5,8 @@
  * which nothing but this writes (`editors/power-chat/lib/citations.ts`).
  */
 import {
+  HTML_PART,
+  HTML_TAG,
   markOf,
   momentsAsWords,
   rememberMoment,
@@ -47,7 +49,9 @@ const MARK = String.raw`\[\[\s*d\d+(?:\s*[,;]\s*d\d+)*\s*\]\]`;
 /** What it writes where there is nothing to name; other words stay. */
 const EMPTY_MARK = String.raw`\[\[\s*(?:none|null|n/?a|no (?:source|record|document|match|result)s?|[-–—?]*)\s*\]\]`;
 /** Those of them that are a value in code, or an empty list. */
-const VALUE = /^\[\[\s*(?:null|NULL|None|NA|[-?]*)\s*\]\]$/;
+const VALUE_MARK = String.raw`\[\[\s*(?:null|NULL|None|NA|[-?]*)\s*\]\]`;
+const VALUE = new RegExp(`^${VALUE_MARK}$`);
+const VALUES = new RegExp(` *${VALUE_MARK}`, "g");
 const LINKED = String.raw`\[(?<words>(?:\\.|[^\]\\\n])*)\]\(\s*<?\s*doc:\s*(?<id>[\w-]*)[^)\n]*\)`;
 const CITED = new RegExp(
   String.raw`(?<blank>[ \t]*)(?:(?<mark>${MARK}|${EMPTY_MARK})|${LINKED})`,
@@ -95,6 +99,28 @@ const withWholeMarks = (text: string, named: (id: string) => unknown) =>
     return ids?.match(/d\d+/g)?.every(named) ? `[[${ids}]]` : found;
   });
 
+const PAGE_PART = new RegExp(`${HTML_PART}|${HTML_TAG}|[^<]+|<`, "gi");
+
+/**
+ * Pages and tables are written as code, but people read them as text: there
+ * `[[]]` says that there is no source, and `[d1]` is a mark.
+ */
+function withTextMarks(
+  code: string,
+  language: string,
+  named: (id: string) => unknown,
+): string {
+  const inText = (text: string) =>
+    withWholeMarks(text, named).replace(VALUES, "");
+  if (/^(?:csv|tsv|md|markdown)$/i.test(language)) return inText(code);
+  if (!/^html?$/i.test(language)) return code;
+  return code.replace(PAGE_PART, (part: string, element?: string) =>
+    part.startsWith("<") && element?.toLowerCase() !== "title"
+      ? part
+      : inText(part),
+  );
+}
+
 export type Numbered = {
   /** The text, with a number wherever it names a document. */
   text: string;
@@ -129,7 +155,12 @@ export function numbered(
   };
   const parts = (isAllCode ? [text] : text.split(CODE)).map((part, at) => {
     const isCode = isAllCode || at % 2 === 1;
-    const whole = isCode ? part : withWholeMarks(part, named);
+    const [, language = ""] = /^```([\w-]*)/.exec(part) ?? [];
+    const whole = isAllCode
+      ? part
+      : isCode
+        ? withTextMarks(part, language, named)
+        : withWholeMarks(part, named);
     return whole.replace(CITED, (found: string, ...match: unknown[]) => {
       const { blank, mark, words, id } = match.at(-1) as Record<
         "blank" | "mark" | "words" | "id",
@@ -142,7 +173,9 @@ export function numbered(
         .filter(Boolean);
       const said = /^d?\d*$/.test(words ?? "") ? [] : [words];
       const all = [...said, ...numbers].join(" ");
-      return all && `${blank}${all}`;
+      if (all) return `${blank}${all}`;
+      // A tab may part the cells of a table.
+      return isCode ? (blank ?? "").replace(/ /g, "") : "";
     });
   });
   return { text: parts.join(""), docs };
@@ -237,18 +270,16 @@ export function fitting({
   return made;
 }
 
-/**
- * Without the marks, for a file where they would only be in the way. In code
- * `[d1]` may be a list; in a table it is a mark.
- */
+/** Without the marks, for a file where they would only be in the way. */
 export function withoutMarks(
   text: string,
   named: Named,
-  isTable: boolean,
+  /** What the file is written in, by its ending. */
+  language: string,
 ): Numbered {
   const docs = new Set<AppDoc>();
   const { text: rest } = numbered(
-    named && isTable ? withWholeMarks(text, named) : text,
+    named ? withTextMarks(text, language, named) : text,
     named &&
       ((id) => {
         const doc = named(id);
