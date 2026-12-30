@@ -51,6 +51,9 @@ export function wantsOf(parts: Iterable<Part>): Wants {
       // A module brings its parts along by itself.
       wants.internet ||= /\b(?:from|import)\s*\(?\s*["']https?:\/\//.test(text);
     }
+    // It does nothing by itself, but says where modules come from.
+    if (name === "script" && /^\s*importmap\s*$/i.test(has.get("type") ?? ""))
+      wants.internet ||= /:\s*"(?:https?:)?\/\//i.test(textContent ?? "");
     if (name === "style") wants.internet ||= STYLES.test(textContent ?? "");
     if (
       name === "link" &&

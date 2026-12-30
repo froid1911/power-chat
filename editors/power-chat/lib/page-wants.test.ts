@@ -35,6 +35,14 @@ it("finds what comes from the internet", () => {
     ["script", { type: "module" }, 'import x from "https://esm.sh/x"'],
   ] as Parameters<typeof part>[])
     expect(wants(each)).toBe("scripts internet");
+  const module = ["script", { type: "module" }, 'import "x"'] as const;
+  const map = (to: string) =>
+    wants(
+      ["script", { type: "importmap" }, `{"imports": {"x": "${to}"}}`],
+      [...module],
+    );
+  expect(map("https://esm.sh/x")).toBe("scripts internet");
+  expect(map("data:text/javascript,1")).toBe("scripts");
   for (const each of [
     ["img", { src: "//site.example/p.png" }],
     ["link", { rel: "stylesheet", href: "https://fonts.example/css" }],
