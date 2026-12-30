@@ -45,6 +45,8 @@ it("finds what comes from the internet", () => {
   expect(map("data:text/javascript,1")).toBe("scripts");
   for (const each of [
     ["img", { src: "//site.example/p.png" }],
+    ["img", { srcset: "p.png 1x, https://site.example/p.png 2x" }],
+    ["source", { srcset: "p.png 480w,//site.example/p.png 800w" }],
     ["link", { rel: "stylesheet", href: "https://fonts.example/css" }],
     ["style", {}, "@import 'https://site.example/a.css';"],
     ["style", {}, "@font-face{src: url( https://site.example/f.woff2)}"],
@@ -59,6 +61,7 @@ it("finds what comes from the internet", () => {
       ["iframe", { src: "https://site.example/" }],
       ["img", { src: "data:image/png;base64,AA" }],
       ["img", { src: "photo.png" }],
+      ["img", { srcset: "p.png 1x, data:image/png;base64,//AA 2x" }],
       ["style", {}, "a{background:url(#b)}"],
     ),
   ).toBe("");

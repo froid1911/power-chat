@@ -65,10 +65,12 @@ export function wantsOf(parts: Iterable<Part>): Wants {
     )
       wants.internet ||= fromNet(has.get("href") ?? "");
     for (const [attribute, value] of has) {
+      const addresses =
+        attribute === "srcset" ? value.split(/,\s|\s[\d.]+[wx],/) : [value];
       wants.scripts ||=
         attribute.startsWith("on") || /^\s*javascript:/i.test(value);
       wants.internet ||=
-        (LOADS[name]?.test(attribute) && fromNet(value)) ||
+        (LOADS[name]?.test(attribute) && addresses.some(fromNet)) ||
         (attribute === "style" && STYLES.test(value));
     }
   }
