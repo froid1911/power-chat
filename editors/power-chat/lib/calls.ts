@@ -305,7 +305,8 @@ export function createCalls(deps: Deps) {
     async call(place: CallPlace, to: CallTo, video: boolean): Promise<void> {
       // They called at the same moment.
       if (await acceptIn(place, to, video)) return;
-      const already = isIn(voice.get(), to.id);
+      const now = voice.get();
+      const already = isIn(now, to.id) && now.phase !== "failed";
       // Why it failed shows where the call would.
       if (!already && !(await enter(place, to, false))) return;
       if (video) void voice.setCamera(true);

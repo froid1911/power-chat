@@ -341,6 +341,20 @@ describe("calls on this page", () => {
     expect(remember).not.toHaveBeenCalled();
   });
 
+  it("can be called again after they failed", async () => {
+    calls.follow(place());
+    voice.voice.fails = true;
+    await calls.call(place(), { id: "c", title: "Ann" }, false);
+    expect(voice.voice.get().phase).toBe("failed");
+    voice.voice.fails = false;
+    api.ring.mockImplementationOnce(async () => {
+      expect(voice.voice.get().phase).toBe("connected");
+    });
+    await calls.call(place(), { id: "c", title: "Ann" }, false);
+    expect(api.ring).toHaveBeenCalledTimes(1);
+    expect(voice.voice.join).toHaveBeenCalledTimes(2);
+  });
+
   it("end where they can't ring", async () => {
     calls.follow(place());
     api.ring.mockRejectedValueOnce(new Error("Unblock them to call."));
