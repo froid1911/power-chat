@@ -85,18 +85,17 @@ export const ScaleLab = later(
   ),
 );
 
-function RoomToCome({ failed }: { failed: boolean }) {
+function RoomToCome() {
   // On a phone the room covers the chat: that stays until the room is there.
-  if (!useRoomy() && !failed) return null;
+  if (!useRoomy()) return null;
   return (
-    <Beside width="w-[400px] max-w-full bg-[var(--pc-side)]">
-      {failed && <NotLoaded />}
-    </Beside>
+    <Beside width="w-[400px] max-w-full bg-[var(--pc-side)]">{null}</Beside>
   );
 }
 export const BotTaskRoom = later(
   () => import("./BotTaskRoom.js").then((m) => m.BotTaskRoom),
-  (_, failed) => <RoomToCome failed={failed} />,
+  // The chat takes no keys while a room is open: this has to be closed.
+  (props, failed) => (failed ? dialog(props, true) : <RoomToCome />),
 );
 
 export const VoiceStage = later(
