@@ -108,7 +108,11 @@ function useStart(
       .finally(() => done?.());
     return () => gone.abort();
   }, [seen, sent, key, source, bytesOf, attempt]);
-  const start = kept.get(key) ?? null;
+  // Newer files push it out of `kept`, also while this one is on the screen.
+  const [own, setOwn] = useState<{ key: string; start: Start } | null>(null);
+  const found = kept.get(key);
+  if (found && found !== own?.start) setOwn({ key, start: found });
+  const start = found ?? (own?.key === key ? own.start : null);
   const error =
     hopeless.get(key) ?? (failed?.key === key ? failed.error : null);
   return {

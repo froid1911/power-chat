@@ -61,6 +61,13 @@ describe("a file in a message", () => {
       ({ props }) => props.children === "There is more. Open the whole file",
     );
 
+  it("keeps showing what is in it, however many others came since", async () => {
+    const first = await box(4, 100);
+    await Promise.all(Array.from({ length: 60 }, (_, i) => box(4, 1000 + i)));
+    first.change({ note: "Downloading" });
+    expect(first.now().map(nameOf)).toContain("FileStart");
+  });
+
   it("says that there are more columns than it shows", async () => {
     const wide = (await box(30, 90)).now();
     expect(says(wide)?.props.tabIndex).toBeUndefined();
