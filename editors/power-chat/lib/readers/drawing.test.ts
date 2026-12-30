@@ -64,7 +64,11 @@ it("reads the drawing in an address", () => {
     drawingIn("data:image/svg+xml;utf8,<svg width='100%' height='5%25'/>"),
   ).toBe("<svg width='100%' height='5%'/>");
   expect(drawingIn("data:image/svg+xml,%3Csvg/%3E%FF")).toBeNull();
-  // Browsers take the line breaks out first, and then read %3C.
+  // Whether a browser leaves out the line breaks or not, this is no letter.
+  expect(drawingIn("data:image/svg+xml,<b>5%\n}5%\t\r\n 5%a\n</b>")).toBe(
+    "<b>5%\n}5%\t\r\n 5%a\n</b>",
+  );
+  // Some browsers take the line breaks out first, and then read %3C.
   expect(drawingIn("data:image/svg+xml,%\n3Csvg/%3E")).toBeNull();
   expect(drawingIn("data:image/svg+xml,%3\r\nCsvg/%3E")).toBeNull();
   expect(drawingIn("data:image/svg+xml;base64,%%%")).toBeNull();
