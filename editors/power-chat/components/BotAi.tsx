@@ -190,6 +190,9 @@ export function BotAi(props: AiProps) {
 /** With what its computer has told since the bots were asked for. */
 function upToDate(bot: Bot, computers: readonly Computer[]): Bot {
   const known = bot.ai?.computer;
+  // Its computer is gone, and there is no key: it has no AI any more.
+  if (bot.ai && !known && !(bot.ai.provider in PROVIDERS))
+    return { ...bot, ai: null };
   const now = known && computers.find((one) => one.id === known.id);
   if (!bot.ai || !now) return bot;
   const offer = now.offers.find((one) => one.id === known.offerId);

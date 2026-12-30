@@ -281,6 +281,16 @@ describe("its card", () => {
   });
 });
 
+it("can have another AI when its computer is gone", () => {
+  for (const provider of ["CHATGPT", "LOCAL"] as const) {
+    const it = bot({}, {}, provider);
+    const left = { ...it, ai: { ...it.ai!, computer: null } };
+    const html = draw(<BotAi {...page} bot={left} settingUp={false} />);
+    expect(html).toContain("Connect an AI");
+    expect(html).not.toContain("Remove the key");
+  }
+});
+
 describe("the rest of its page", () => {
   const shown = (it: Bot, tab: "limits" | "about" | "channels" = "about") =>
     draw(
