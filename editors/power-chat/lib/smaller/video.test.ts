@@ -235,6 +235,38 @@ it("makes a video smaller whose first picture has a later time", async () => {
   expect(outcome).toMatchObject({ as: "ready", failed: true });
 });
 
+it("sends a video that fits as it is when it only gets larger", async () => {
+  vi.stubGlobal(
+    "VideoEncoder",
+    class {
+      static isConfigSupported = (config: unknown) =>
+        Promise.resolve({ supported: true, config });
+    },
+  );
+  class OverRoom extends Error {}
+  const encodePictures = vi.fn(() => Promise.reject(new OverRoom()));
+  vi.resetModules();
+  vi.doMock("./video-encode.js", () => ({
+    OverRoom,
+    looksStill: () => Promise.resolve(false),
+    measure: () => Promise.resolve({ natural: {}, least: {} }),
+    encodePictures,
+  }));
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.doUnmock("./video-encode.js");
+    vi.resetModules();
+  });
+  const { makeVideo } = await import("./video.js");
+  const file = await film({ padding: 200, width: 1920 });
+  const watch = { onProgress: () => undefined };
+  const outcome = await makeVideo(job(file), watch);
+  expect(encodePictures).toHaveBeenCalledTimes(2);
+  if (outcome.as !== "ready") throw new Error(outcome.as);
+  expect(outcome.isMp4).toBe(false);
+  expect(await textOf(outcome.blob)).not.toContain("48.8584");
+});
+
 it("sends the original without its place where nothing can be encoded", async () => {
   const outcome = await work(job(await film({ kind: "mov" })));
   if (outcome.as !== "ready") throw new Error(outcome.as);

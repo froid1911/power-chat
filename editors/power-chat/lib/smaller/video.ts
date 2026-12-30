@@ -582,12 +582,12 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
         });
         plan = next.do === "encode" ? next : { ...plan, room: plan.room * 0.9 };
         made = await attempt(plan);
-        if (!made) {
+        if (!made && file.size > limit) {
           const { duration } = facts;
           return no({ made: limit * 1.01, fits: duration * 0.9, duration });
         }
       }
-      if (made.size < file.size * 0.95) {
+      if (made && made.size < file.size * 0.95) {
         await check(made, file, true);
         if (made.size > limit) return no({ made: made.size });
         const { lowered } = plan;
