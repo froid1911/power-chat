@@ -2,6 +2,10 @@
 import type { IRelationalQueryBuilder } from "@powerhousedao/shared/processors";
 import { sql } from "kysely";
 import type { DB } from "../../../processors/message-index/schema.js";
+import {
+  wordsAsked,
+  wordsOfContent as text,
+} from "../../../processors/message-index/words.js";
 import type { PageOf, TurnDeps } from "./turn.js";
 
 type Index = IRelationalQueryBuilder<DB>;
@@ -111,8 +115,7 @@ export async function searchOf(
   }
   // Only letters and digits get here, which mean nothing else in a search.
   const asked = (sign: "&" | "|") =>
-    sql`to_tsquery('simple', ${words.map((word) => `${word}:*`).join(` ${sign} `)})`;
-  const text = sql`to_tsvector('simple', content)`;
+    wordsAsked(words.map((word) => `${word}:*`).join(` ${sign} `));
   const all = await (
     words.length > 0
       ? within.where(sql<boolean>`${text} @@ ${asked("&")}`)

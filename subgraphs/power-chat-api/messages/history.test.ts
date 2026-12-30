@@ -1,7 +1,16 @@
+import { PGlite } from "@electric-sql/pglite";
+import {
+  createRelationalDb,
+  type IRelationalDb,
+} from "@powerhousedao/shared/processors";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
-import { CompiledQuery, sql } from "kysely";
+import { CompiledQuery, Kysely, sql } from "kysely";
+import { PGliteDialect } from "kysely-pglite-dialect";
 import { expect, it, vi } from "vitest";
-import { up } from "../../../processors/message-index/migrations.js";
+import {
+  indexWords,
+  up,
+} from "../../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../../processors/message-index/processor.js";
 import type { DB } from "../../../processors/message-index/schema.js";
 import {
@@ -10,13 +19,13 @@ import {
   setUpReads,
   unreadFor,
 } from "../reads.js";
+import { searchOf } from "../bots/reading.js";
 import { History, type HistoryDeps } from "./history.js";
 
 const request = { clients: {} } as Parameters<History["search"]>[0];
 
 /** A server "s1" whose channel "general" may be seen, and "secret" may not. */
-async function setUp() {
-  const db = createTestRelationalDb();
+async function setUp(db: IRelationalDb = createTestRelationalDb()) {
   const store = await db.createNamespace<DB>(MessageIndex.getNamespace("x"));
   await up(store);
   // Plain SQL isn't sent to the namespace by itself.
@@ -171,8 +180,8 @@ it("explains the unread joins and newest search results with their indexes", asy
 });
 
 /** A server with these messages, "m0" the oldest, and what a search finds. */
-async function setUpWith(contents: string[]) {
-  const { store, messages, history } = await setUp();
+async function setUpWith(contents: string[], db?: IRelationalDb) {
+  const { store, messages, history } = await setUp(db);
   for (const [n, content] of contents.entries()) {
     await sql`insert into ${sql.raw(messages)} (message_id, document_id, server_id,
         channel_id, author_id, author_name, content, created_at, deleted)
@@ -186,7 +195,7 @@ async function setUpWith(contents: string[]) {
     });
     return messages.map((m) => m.id);
   };
-  return { found };
+  return { found, store, messages };
 }
 
 it("finds words with signs inside them, whole or as far as they are typed", async () => {
@@ -242,4 +251,72 @@ it("ends a word where one or two letters after an apostrophe end it", async () =
   for (const query of ["can't", "it's", "I'd", "can’t"])
     expect(await found(query), query).toEqual(["m3"]);
   expect(await found("o'rei")).toEqual(["m4"]);
+});
+
+/** A database made with the C locale, as many servers have. */
+async function dbInC() {
+  const made = new PGlite();
+  await made.exec(
+    "create database c template template0 encoding 'UTF8' locale 'C'",
+  );
+  const loadDataDir = await made.dumpDataDir("none");
+  await made.close();
+  const dialect = new PGliteDialect(new PGlite({ loadDataDir, database: "c" }));
+  return createRelationalDb(new Kysely({ dialect }));
+}
+
+it("finds words beside typographic signs, whatever the database's locale", async () => {
+  const contents = [
+    "Please don’t forget lookb",
+    "It is “quoted” here",
+    "First this—that comes",
+    "👍great, ❤️lovely",
+    "Wait…what",
+    "2ª 人々 naïve",
+  ];
+  for (const db of [await dbInC(), createTestRelationalDb()]) {
+    const { found, store } = await setUpWith(contents, db);
+    for (const query of ["don't lookb", "don’t lookb", "don’t", "don't"])
+      expect(await found(query), query).toEqual(["m0"]);
+    for (const query of ["quoted", "“quoted”", "quot"])
+      expect(await found(query), query).toEqual(["m1"]);
+    for (const query of ["that", "this", "this—that", "—that"])
+      expect(await found(query), query).toEqual(["m2"]);
+    for (const query of ["great", "👍great", "lovely"])
+      expect(await found(query), query).toEqual(["m3"]);
+    expect(await found("what")).toEqual(["m4"]);
+    for (const query of ["2ª", "人々", "naïve"])
+      expect(await found(query), query).toEqual(["m5"]);
+    const byBot = await searchOf(store, {
+      serverId: "s1",
+      channels: new Map([["general", null]]),
+      words: ["quoted"],
+      from: null,
+      limit: 5,
+    });
+    expect(byBot).toEqual(["m1"]);
+  }
+});
+
+it("looks for words in their index, built after the messages came", async () => {
+  const { store, post, messages, history } = await setUp();
+  await post("s1", "general", 1, 3000);
+  await store
+    .updateTable("messages")
+    .set({ content: "a “rare” one" })
+    .where("message_id", "=", "general7")
+    .execute();
+  await indexWords(store);
+  await indexWords(store);
+  await sql`analyze ${sql.raw(messages)}`.execute(store);
+  const queries = vi.spyOn(store.getExecutor(), "executeQuery");
+  expect(
+    await history.search(request, { serverId: "s1", query: "rare" }),
+  ).toMatchObject({ messages: [{ id: "general7" }], total: 1 });
+  const [{ sql: text, parameters }] = queries.mock.calls[0];
+  queries.mockRestore();
+  const { rows } = await store.executeQuery(
+    CompiledQuery.raw("explain " + text, [...parameters]),
+  );
+  expect(JSON.stringify(rows)).toContain("messages_words");
 });

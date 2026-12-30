@@ -6,6 +6,10 @@ import {
   ARCHIVE_DRIVE_SLUG,
   BUCKET_CAPACITY,
 } from "../../../processors/message-index/config.js";
+import {
+  wordsAsked,
+  wordsOfContent,
+} from "../../../processors/message-index/words.js";
 import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
 import { ArchiveDeletedError, isArchiveDeleted } from "../archive.js";
@@ -283,7 +287,7 @@ export class History {
     if (words.length) {
       const tsquery = words.join(" & ");
       base = base.where(
-        sql<boolean>`to_tsvector('simple', content) @@ to_tsquery('simple', ${tsquery})`,
+        sql<boolean>`${wordsOfContent} @@ ${wordsAsked(tsquery)}`,
       );
     }
     const CAP = 10_000;

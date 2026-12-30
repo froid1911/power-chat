@@ -2,6 +2,7 @@ import type { IProcessorHostModule } from "@powerhousedao/reactor-browser";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import type { OperationWithContext, PHDocumentHeader } from "document-model";
 import { BUCKET_TYPE, CONVERSATION_TYPE, DRIVE_TYPE } from "./config.js";
+import { indexWords } from "./migrations.js";
 import { patiently } from "./patience.js";
 import { MessageIndex } from "./processor.js";
 import type { DB } from "./schema.js";
@@ -40,6 +41,10 @@ export class RecoveringMessageIndex extends MessageIndex {
   start(module: IProcessorHostModule) {
     this.view = module.getReadModel<View>("document-view");
     this.read = module.read;
+    // In the queue, as no message can be written while it is built.
+    this.enqueue(() => indexWords(this.relationalDb)).catch((error) =>
+      console.error("[power-chat] search stays slow until a restart:", error),
+    );
     this.recovery = patiently(() => this.catchUp());
     this.recovery.catch((error) =>
       console.error("[power-chat] message index recovery failed:", error),

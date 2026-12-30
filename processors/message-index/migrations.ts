@@ -1,6 +1,7 @@
 import type { IRelationalDb } from "@powerhousedao/reactor-browser";
 import { namespaceSchemaOf } from "@powerhousedao/shared/processors";
 import { sql } from "kysely";
+import { wordsOfContent } from "./words.js";
 
 /**
  * The message index. Each table has a `document_id` column (the bucket), so
@@ -68,7 +69,7 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
     .column("document_id")
     .execute();
 
-  // Full-text search over every message ever posted.
+  // Full-text search in older versions, which may run beside this one.
   await db.schema
     .createIndex("messages_search")
     .ifNotExists()
@@ -168,4 +169,19 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
   await sql`alter table ${messages} add column if not exists attachments text`.execute(
     db,
   );
+}
+
+/**
+ * The index for full-text search over every message ever posted. Not part of
+ * `up`, which everything waits for: old messages take a moment, and a search
+ * finds them without it too, only slower.
+ */
+export async function indexWords(db: IRelationalDb<any>): Promise<void> {
+  await db.schema
+    .createIndex("messages_words")
+    .ifNotExists()
+    .on("messages")
+    .using("gin")
+    .expression(wordsOfContent)
+    .execute();
 }

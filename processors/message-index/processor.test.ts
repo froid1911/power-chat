@@ -14,6 +14,7 @@ import {
   operationsWithContext,
   testOperation,
 } from "@powerhousedao/shared/processors/testing";
+import { sql } from "kysely";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Conversation } from "../../document-models/conversation/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
@@ -830,6 +831,20 @@ describe("message index restarts", () => {
       },
     };
   }
+
+  it("builds the index for search when it starts, once the first messages are in", async () => {
+    const { start, old, store, log, messages } = await setup();
+    await old.onOperations(log.slice(0, 2));
+    const processor = await start("2.0.0");
+    await processor.recovery;
+    await processor.onDisconnect();
+    expect(await messages()).not.toEqual([]);
+    const { rows } =
+      await sql`select 1 from pg_indexes where indexname = 'messages_words'`.execute(
+        store,
+      );
+    expect(rows).toHaveLength(1);
+  });
 
   it("reuses the old rows across package versions, refills on an index version change and permits rollback", async () => {
     const { start, old, store, log, getOperations, messages, advance } =
