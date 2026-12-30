@@ -75,6 +75,15 @@ describe("outlines", () => {
     );
     expect(depth("star24", 20_000)).toBe(0.4);
   });
+
+  it("fill a cylinder below its rim, too", () => {
+    // Body and lid both begin with the rim, and neither lies in the other.
+    const rim = "M0 5A20 5 0 0 0 40 5";
+    for (const name of ["can", "flowChartMagneticDisk"])
+      expect(outlineOf(name, 40, 60, {}).path).toBe(
+        `${rim}V55A20 5 0 0 1 0 55Z${rim}A20 5 0 0 0 0 5Z`,
+      );
+  });
 });
 
 describe("drawn shapes", () => {

@@ -650,8 +650,11 @@ export function outlineOf(
     case "can":
     case "flowChartMagneticDisk": {
       const r = Math.min(h / 4, (short * by("adj", 0.25)) / 2);
+      // Parts that overlap leave a hole, so body and lid only meet at the rim.
+      // Both draw it in the same direction, so that its dashes match.
+      const rim = `M0 ${n(r)}${arc(w / 2, r, w, r, 0, 0)}`;
       return closed(
-        `M0 ${n(r)}${arc(w / 2, r, w, r)}V${n(h - r)}${arc(w / 2, r, 0, h - r)}ZM0 ${n(r)}${arc(w / 2, r, w, r, 0, 0)}`,
+        `${rim}V${n(h - r)}${arc(w / 2, r, 0, h - r)}Z${rim}${arc(w / 2, r, 0, r, 0, 0)}Z`,
         [2 * r, 0, r, 0],
       );
     }
