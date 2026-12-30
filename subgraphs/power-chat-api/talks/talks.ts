@@ -388,7 +388,7 @@ export class Talks {
     const member = state.members.find((m) => m.id === userId);
     if (!member) return;
     const outdated = (
-      await conversationsOf(this.deps.tables.index(), userId)
+      await conversationsOf(this.deps.tables.index(), userId, Infinity)
     ).filter((c) =>
       c.participants.some(
         (p) =>

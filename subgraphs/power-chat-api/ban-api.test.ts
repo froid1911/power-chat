@@ -1861,6 +1861,24 @@ describe("the people in a conversation", () => {
       .execute();
     expect(new Set(seen.map((row) => row.user_id))).toEqual(new Set([DAN]));
   });
+
+  it("shows a new name in all of someone's conversations, however many", async () => {
+    const world = await setUp();
+    const ids = Array.from({ length: 201 }, (_, i) => `talk-${i}`);
+    for (const id of ids) {
+      await world.addTalk(
+        id,
+        talk("GROUP", [
+          [BOB, "Bob"],
+          [CLEO, "Cleopatra"],
+        ]),
+      );
+    }
+    await world.api.refreshNameOf(world.as(CLEO).clients, "team", CLEO);
+    expect(world.execute.mock.calls.map(([id]) => id).sort()).toEqual(
+      ids.sort(),
+    );
+  });
 });
 
 // ── one channel id in two chats ───────────────────────────────────────────
