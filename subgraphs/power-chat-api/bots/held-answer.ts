@@ -195,7 +195,8 @@ export function heldAnswer(
     if (leaks(content, known)) content = asText(short);
     const over = content.length - MAX_MESSAGE_LENGTH;
     if (over <= 0) return content;
-    most -= over;
+    // Empty blocks more than double here: what is before them has to stay.
+    most = Math.max(most - over, most >> 1);
   }
   return "";
 }
