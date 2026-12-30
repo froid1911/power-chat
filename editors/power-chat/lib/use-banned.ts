@@ -36,6 +36,8 @@ export function useBanned(
   api: Pick<ChatApi, "forViewer">,
   serverId: string | null,
   person: string | null,
+  /** Asks for the chat of a drive, while only the drive's id is known. */
+  askDrive: (() => Promise<unknown>) | null,
 ): { banned: boolean; onRefused: () => void; ask: () => void } {
   const key = serverId && person ? `${serverId}|${person}` : null;
   const [changed, setChanged] = useState<{ key: string; to: boolean } | null>(
@@ -65,9 +67,11 @@ export function useBanned(
   /** Any request about the chat will do: a refusal says itself. */
   const ask = useCallback(() => {
     if (!serverId || !person) return;
-    void api
-      .forViewer(person)
-      .unread(serverId)
+    // Of a drive's id, `unread` can't tell which chat it means.
+    const asked = askDrive
+      ? askDrive()
+      : api.forViewer(person).unread(serverId);
+    void asked
       .then(
         () => true,
         // Someone let in again isn't a member yet, which is no ban.
@@ -80,7 +84,7 @@ export function useBanned(
       .then((free) => {
         if (free) note(false);
       });
-  }, [api, serverId, person, note]);
+  }, [api, serverId, person, askDrive, note]);
 
   useEffect(() => {
     if (!banned) return;

@@ -1,0 +1,115 @@
+/** What a ban does before the chat of the open drive is known. */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { draw, nameOf } from "../lib/test-draw.js";
+
+/** The server, and what Connect has open. */
+const world = vi.hoisted(() => ({
+  drive: "a",
+  chats: { a: "chat-a" } as Record<string, string>,
+  /** Why it doesn't set a drive up. */
+  refuses: {} as Record<string, string | undefined>,
+  setUps: [] as string[],
+}));
+
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  ...(await import("../lib/test-draw.js")).hooks,
+}));
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  useSelectedDriveSafe: () => [
+    { header: { id: world.drive }, state: {} },
+    undefined,
+  ],
+  // The drive's list, as Connect has it, doesn't name the chat yet.
+  useDocumentsByIds: () => none,
+  useDocumentSafe: () => ({ status: "initial" }),
+  useReactorClient: () => undefined,
+  getPHStore: () => undefined,
+  getDriveName: ({ header }: { header: { id: string } }) => header.id,
+}));
+const none: never[] = [];
+vi.mock("../lib/api.js", async (real) => {
+  const refusal = (code: string) => Object.assign(new Error(code), { code });
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  class ChatApi {
+    forViewer = () => this;
+    ensureServer = async (drive: string) => {
+      world.setUps.push(drive);
+      await wait(10);
+      const why = world.refuses[drive];
+      if (why) throw refusal(why);
+      return world.chats[drive];
+    };
+    documentState = async (id: string) => {
+      await wait(10);
+      return { revision: 1, global: { name: id, members: [] } };
+    };
+    // They are in another chat: for what is no chat, no ban is named.
+    unread = async () => {
+      await wait(10);
+      throw refusal("FORBIDDEN");
+    };
+  }
+  return {
+    ...(await real<object>()),
+    ChatApi,
+    useGraphqlBase: () => "http://here",
+  };
+});
+vi.mock("../lib/use-session.js", () => ({
+  useSession: () => ({ address: "0x1", problem: null }),
+}));
+vi.mock("../lib/push-browser.js", () => ({ usePushSignOut: () => undefined }));
+vi.mock("../lib/identity.js", async (real) => {
+  const me = { id: "0x1", name: "Ann", color: "#fff", signedIn: true };
+  return { ...(await real<object>()), useMe: () => ({ me, save: () => null }) };
+});
+vi.mock("../lib/profiles.js", () => ({
+  useOwnProfile: () => null,
+  useRenownEditUrl: () => null,
+}));
+vi.mock("../kit/browser-icon.js", () => ({ driveIconAction: () => null }));
+vi.mock("./ServerScreen.js", () => ({ ServerScreen: () => null }));
+vi.mock("../lib/chat.js", () => ({ ChatProvider: () => null }));
+
+const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const open = async () => {
+  const { PowerChatApp } = await import("./App.js");
+  const app = draw(PowerChatApp, {});
+  const has = (name: string) => app.find((e) => nameOf(e) === name);
+  return {
+    app,
+    chat: () => has("ChatProvider")?.props.serverId,
+    isKeptOut: () => !!has("KeptOut"),
+  };
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  Object.assign(world, { drive: "a", refuses: {}, setUps: [] });
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: (key: string) => void kept.delete(key),
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it("asks only now and then for someone who is banned where Connect lacks the chat", async () => {
+  world.refuses.a = "BANNED";
+  const { app, chat, isKeptOut } = await open();
+  await wait(14_000);
+  expect(isKeptOut()).toBe(true);
+  expect(world.setUps.length).toBeLessThan(4);
+  // The ban is lifted.
+  world.refuses.a = undefined;
+  await wait(16_000);
+  expect(isKeptOut()).toBe(false);
+  expect(chat()).toBe("chat-a");
+  app.end();
+});

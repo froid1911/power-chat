@@ -55,10 +55,15 @@ export function PowerChatApp() {
       profileAtRenown(signedInId, own, firstColor),
     [stored, signedInId, state?.members, own, firstColor],
   );
+  const askDrive = useMemo(
+    () => (!id && driveId && me ? () => api.ensureServer(driveId, me) : null),
+    [api, id, driveId, me],
+  );
   const { banned, onRefused, ask } = useBanned(
     api,
-    id ?? drive?.header.id ?? null,
+    id ?? driveId ?? null,
     signedInId ?? stored?.id ?? null,
+    askDrive,
   );
   /** Why drives couldn't be set up, by their ids. */
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
