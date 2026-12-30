@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const connect = vi.hoisted(() => ({
   drives: undefined as
-    | Array<{ header: { id: string; slug?: string } }>
+    | Array<{ header: { id: string; slug?: string }; state?: object }>
     | undefined,
   packages: [] as Array<{ editors: Array<{ documentTypes: string[] }> }>,
   /** What is in a document, and the folder that it lies in. */
@@ -279,6 +279,25 @@ it("opens a page that the app names, and waits for no document", async () => {
   connect.drives = [{ header: { id: "d1" } }];
   expect(await bring()).toBeNull();
   expect(connect.added).toHaveLength(1);
+  expect(connect.waited).toEqual([]);
+});
+
+it("waits for the document that a page is in, and for no folder", async () => {
+  const bring = (documentId: string) =>
+    bringSource(
+      { driveId: "d1", documentId, kind: null, at: `/${documentId}#leads` },
+      ...([URL_OF_IT, "Team vault", () => {}] as const),
+    );
+  const nodes = [
+    { id: "n1", documentType: "bai/moc" },
+    { id: "f1", kind: "folder" },
+  ];
+  connect.drives = [{ header: { id: "d1" }, state: { global: { nodes } } }];
+  await bring("n1");
+  expect(connect.waited).toEqual([["read", "n1", { timeoutMs: 5_000 }]]);
+  connect.waited = [];
+  await bring("f1");
+  await bring("d1");
   expect(connect.waited).toEqual([]);
 });
 

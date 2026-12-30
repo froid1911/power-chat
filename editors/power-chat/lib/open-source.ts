@@ -239,6 +239,14 @@ export async function arrives(
   return Promise.race(answers).finally(() => over.abort());
 }
 
+/** Whether it is a page of the app, or a folder: no document comes for those. */
+function hasNoDocument({ driveId, documentId, at }: Source): boolean {
+  if (!at) return false;
+  if (!documentId || documentId === driveId) return true;
+  const node = nodeIn(driveId, documentId);
+  return !!node && !node.documentType;
+}
+
 /** Null once this Connect has the document; else what to say about it. */
 export async function bringSource(
   source: Source,
@@ -247,9 +255,9 @@ export async function bringSource(
   /** It takes a moment: whoever waits is told. */
   onWait: (text: string) => void,
 ): Promise<{ problem: string | null } | null> {
-  const { driveId, at } = source;
+  const { driveId } = source;
   if (isHere(driveId)) {
-    if (at) return null;
+    if (hasNoDocument(source)) return null;
     const slow = setTimeout(
       () => onWait(`Getting it from ${app}…`),
       TELL_AFTER_MS,
@@ -271,7 +279,7 @@ export async function bringSource(
       problem: `${app} isn't in your Connect, and it couldn't be added now. Try again in a moment.`,
     };
   }
-  if (!at && !(await arrives(source, NEW_DRIVE_MS)))
+  if (!hasNoDocument(source) && !(await arrives(source, NEW_DRIVE_MS)))
     return {
       problem: servedDrive(driveId)
         ? `${app} is in your Connect now, but this document isn't in it. It may have been deleted.`
