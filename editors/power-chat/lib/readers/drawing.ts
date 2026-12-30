@@ -3,6 +3,7 @@
  * by one another: a file of 3 KB can stand for a hundred million shapes, and a
  * tab that draws them dies. So they are counted before a browser gets them.
  */
+import { TOO_LARGE, Unreadable } from "./unreadable.js";
 import { parseXml, type XmlElement } from "./xml.js";
 
 /** A detailed map has some ten thousand. */
@@ -65,22 +66,46 @@ export function usedBy(name: string, value: string): string[] {
   );
 }
 
-const read = ({
-  name,
-  attributes,
-  children,
-}: XmlElement): Part<XmlElement> => ({
-  id: attributes.id ?? null,
-  uses: Object.entries(attributes).flatMap(([key, value]) =>
-    // A link leads to a part, and doesn't draw it.
-    (name === "a" && /href$/i.test(key)) ||
-    // The XML reader gives the same one also as `href`.
-    (key === "xlink:href" && value === attributes.href)
-      ? []
-      : usedBy(key, value ?? ""),
-  ),
-  inside: children.filter((child) => typeof child !== "string"),
-});
+const readWith =
+  (fill: (value: string) => string) =>
+  ({ name, attributes, children }: XmlElement): Part<XmlElement> => ({
+    id: attributes.id === undefined ? null : fill(attributes.id),
+    uses: Object.entries(attributes).flatMap(([key, value]) =>
+      // A link leads to a part, and doesn't draw it.
+      (name === "a" && /href$/i.test(key)) ||
+      // The XML reader gives the same one also as `href`.
+      (key === "xlink:href" && value === attributes.href)
+        ? []
+        : usedBy(key, fill(value ?? "")),
+    ),
+    inside: children.filter((child) => typeof child !== "string"),
+  });
+
+/** Names for a piece of a text, as Illustrator wrote them for its styles. */
+const NAMED = /<!ENTITY\s+([^\s%"'>]+)\s+(?:"([^"]*)"|'([^']*)')/gi;
+/** Letters that they may stand for in all. */
+const MOST_FILLED = 20_000_000;
+
+/** Puts in for those names what a browser does, or fails where that isn't sure. */
+function fillerFor(svg: string): (value: string) => string {
+  const texts = new Map<string, string>();
+  for (const [, name, one, other] of svg.matchAll(NAMED)) {
+    const text = one ?? other;
+    // Which of two counts depends on what is a comment.
+    if ((texts.get(name) ?? text) !== text) throw new Unreadable(TOO_LARGE);
+    texts.set(name, text);
+  }
+  let left = MOST_FILLED;
+  return (value) =>
+    texts.size === 0
+      ? value
+      : value.replace(/&([^&;\s]+);/g, (whole, name: string) => {
+          const text = texts.get(name) ?? whole;
+          left -= text.length;
+          if (left < 0) throw new Unreadable(TOO_LARGE);
+          return text;
+        });
+}
 
 /** Names for a piece of the file, which browsers put in where the names are: shapes, too. */
 const HIDES = /<!ENTITY\s+[^>"']*(?:"[^"]*[<&]|'[^']*[<&])/i;
@@ -89,6 +114,7 @@ const HIDES = /<!ENTITY\s+[^>"']*(?:"[^"]*[<&]|'[^']*[<&])/i;
 export function isTooMuch(svg: string): boolean {
   if (HIDES.test(svg)) return true;
   try {
+    const read = readWith(fillerFor(svg));
     return drawnBy(parseXml(svg, DEEPEST), read) > MOST_SHAPES;
   } catch {
     return true;

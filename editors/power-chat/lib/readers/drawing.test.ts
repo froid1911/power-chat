@@ -69,6 +69,32 @@ it("doesn't trust names that stand for shapes", () => {
   expect(isTooMuch(hidden)).toBe(true);
 });
 
+it("counts what is used by a name of the file's own", () => {
+  // Without what the name stands for, the fifth level holds nothing.
+  const named = (names: string, link: string) =>
+    `<!DOCTYPE svg [${names}]>${laugh(8).replaceAll('href="#l4"', link)}`;
+  expect(isTooMuch(named("", 'href="&h;4"'))).toBe(false);
+  expect(isTooMuch(named('<!ENTITY h "#l">', 'href="&h;4"'))).toBe(true);
+  expect(isTooMuch(named("<!ENTITY h '4'>", 'href="#l&h;"'))).toBe(true);
+  expect(isTooMuch(named('<!ENTITY h "url(#l4)">', 'fill="&h;"'))).toBe(true);
+  // Which of the two a browser takes can't be told for certain.
+  const two = '<!-- <!ENTITY h "#l1"> --><!ENTITY h "#l4">';
+  expect(isTooMuch(named(two, 'href="&h;"'))).toBe(true);
+  const long = `<!DOCTYPE svg [<!ENTITY h "${"x".repeat(1e6)}">]>`;
+  const ids = (count: number) => `${long}<svg id="${"&h;".repeat(count)}"/>`;
+  expect(isTooMuch(ids(1))).toBe(false);
+  expect(isTooMuch(ids(1000))).toBe(true);
+});
+
+it("shows an old drawing whose styles have names", () => {
+  const old = `<!DOCTYPE svg [
+    <!ENTITY ns_svg "http://www.w3.org/2000/svg">
+    <!ENTITY st0 "fill:#FFFFFF;stroke:#000000;">
+    <!ENTITY st1 "fill:url(#XMLID_1_);">
+  ]><svg xmlns="&ns_svg;"><linearGradient id="XMLID_1_"><stop style="&st0;"/></linearGradient>${'<path style="&st1;"/><path style="&st0;"/>'.repeat(20_000)}</svg>`;
+  expect(isTooMuch(old)).toBe(false);
+});
+
 it("reads the drawing in an address", () => {
   expect(drawingIn("data:image/svg+xml,%3Csvg/%3E")).toBe("<svg/>");
   expect(drawingIn("data:image/svg+xml;utf8,<svg id='a'/>")).toBe(
