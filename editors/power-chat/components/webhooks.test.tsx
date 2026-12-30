@@ -416,6 +416,7 @@ describe("the settings of a webhook", () => {
     const says = "it writes in your name from then on";
     const theirs = details(webhook({ standing: "PAUSED" }));
     expect(theirs).toContain(says);
+    expect(theirs).toContain("If a bot answers its messages, that job stands");
     const id = /aria-describedby="([^"]+)"[^>]*>Resume</.exec(theirs)?.[1];
     expect(theirs).toContain(`<p id="${id}"`);
     for (const of of [

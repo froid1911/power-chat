@@ -210,8 +210,9 @@ export function WebhookDetails({
             id={resuming}
             className="mt-2 text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]"
           >
-            If you resume it, it writes in your name from then on. Jobs of bots
-            that it starts wait until an administrator lets them go on.
+            If you resume it, it writes in your name from then on. If a bot
+            answers its messages, that job stands still until an administrator
+            lets it go on.
           </p>
         )}
         <p
