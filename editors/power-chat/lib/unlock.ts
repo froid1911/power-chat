@@ -38,24 +38,30 @@ const KEY = "power-chat:unlocked";
 
 export type RefusedSync = Pick<Sync, "list">;
 
-/** Where to ask for a drive whose sync was refused. */
-export function refusedAt(sync: RefusedSync, driveId: string): string | null {
-  for (const { meta, channel } of sync.list()) {
-    if (meta.collectionId.driveId !== driveId) continue;
+function refusalsOf(sync: RefusedSync, driveId: string) {
+  return sync.list().flatMap(({ meta, channel }) => {
+    if (meta.collectionId.driveId !== driveId) return [];
     const { state, requiresAuth, authRefusalCount } =
       channel.getConnectionState();
-    if (authRefusalCount !== undefined) continue;
     const { url } = meta.channelConfig.parameters;
-    if (state === "error" && requiresAuth && typeof url === "string")
-      return url;
-  }
-  return null;
+    return state === "error" && requiresAuth && typeof url === "string"
+      ? [{ url, triesAgain: authRefusalCount !== undefined }]
+      : [];
+  });
 }
+
+/** Where to ask for a drive whose sync was refused. */
+export const refusedAt = (sync: RefusedSync, driveId: string): string | null =>
+  refusalsOf(sync, driveId).at(0)?.url ?? null;
+
+/** The same, where Connect has given up. */
+const givenUpAt = (sync: RefusedSync, driveId: string): string | null =>
+  refusalsOf(sync, driveId).find(({ triesAgain }) => !triesAgain)?.url ?? null;
 
 export function createUnlock({ mayRead, busy, storage, reload }: Deps) {
   let asking = false;
   return async (sync: Pick<Sync, "list">, driveId: string): Promise<void> => {
-    const url = refusedAt(sync, driveId);
+    const url = givenUpAt(sync, driveId);
     if (!url || asking || busy()) return;
     const now = Date.now();
     let recent: number[];
@@ -69,7 +75,7 @@ export function createUnlock({ mayRead, busy, storage, reload }: Deps) {
     if (recent.length >= MAX_AN_HOUR) return;
     asking = true;
     try {
-      if (!(await mayRead(url, driveId)) || !refusedAt(sync, driveId)) return;
+      if (!(await mayRead(url, driveId)) || !givenUpAt(sync, driveId)) return;
       storage().setItem(KEY, JSON.stringify([...recent, now]));
       reload();
     } catch {

@@ -74,7 +74,7 @@ describe("in Connect", () => {
   });
 
   /** Connect with a drive that it doesn't know, for somebody who is banned. */
-  const connect = async () => {
+  const connect = async (ph: object = { drives: [] }) => {
     vi.useFakeTimers();
     const shown: string[] = [];
     const element = () => ({
@@ -97,7 +97,7 @@ describe("in Connect", () => {
     const reload = vi.fn();
     vi.stubGlobal("location", { pathname: "/d/team", reload });
     vi.stubGlobal("window", {
-      ph: { drives: [], switchboardUrl: "http://note/graphql" },
+      ph: { ...ph, switchboardUrl: "http://note/graphql" },
       addEventListener: () => undefined,
     });
     vi.stubGlobal("localStorage", undefined);
@@ -123,6 +123,30 @@ describe("in Connect", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatch(/powerChatBanned.*"driveId":"team"/);
     expect(shown[0]).toBe("You're banned from this chat");
+  });
+
+  it("shows it over a drive that Connect knows, also where Connect goes on trying", async () => {
+    for (const authRefusalCount of [undefined, 3]) {
+      const remote = {
+        meta: {
+          collectionId: { driveId: "d1" },
+          channelConfig: { parameters: { url: "http://note/graphql/r" } },
+        },
+        channel: {
+          getConnectionState: () => ({
+            ...{ state: "error", requiresAuth: true, authRefusalCount },
+          }),
+        },
+      };
+      const syncModule = { syncManager: { list: () => [remote] } };
+      const { asked, shown } = await connect({
+        drives: [{ header: { id: "d1", slug: "team" } }],
+        reactorClientModule: { reactorModule: { syncModule } },
+      });
+      expect(asked[0]).toMatch(/powerChatBanned.*"driveId":"d1"/);
+      expect(shown[0]).toBe("You're banned from this chat");
+      vi.resetModules();
+    }
   });
 
   it("reloads for someone who was let in again while the tab was hidden", async () => {
