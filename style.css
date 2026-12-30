@@ -879,6 +879,8 @@
     .pc-root *::before,
     .pc-root *::after {
       animation-duration: 1ms !important;
+      /* An endless one would flicker at that speed. */
+      animation-iteration-count: 1 !important;
       transition-duration: 1ms !important;
     }
   }

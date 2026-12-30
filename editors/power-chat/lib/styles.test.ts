@@ -41,3 +41,10 @@ it("has no empty space around a message that begins or ends with a heading", () 
   expect(at("> :last-child")).toBeGreaterThan(heading);
   expect(at(".pc-sources")).toBeGreaterThan(at("> :first-child"));
 });
+
+it("ends endless animations for those who asked for less motion", () => {
+  const [, rules] =
+    /\.pc-root \*::after \{([^}]*animation-duration: 1ms[^}]*)\}/.exec(STYLE) ??
+    [];
+  expect(rules).toContain("animation-iteration-count: 1 !important;");
+});
