@@ -916,7 +916,9 @@ export function useChannel(
         setState({
           ...EMPTY,
           loading: false,
-          messages: page.messages,
+          messages: page.hasNewer
+            ? page.messages
+            : withLive(page.messages, live.current),
           hasMore: page.hasMore,
           hasNewer: page.hasNewer,
           total: page.totalInChannel,

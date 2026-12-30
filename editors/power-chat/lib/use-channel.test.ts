@@ -213,3 +213,18 @@ it("shows older messages no more once one is elsewhere", async () => {
   expect(messages).toHaveBeenCalledOnce();
   expect(chat.channel().state.loadingOlder).toBe(false);
 });
+
+it("keeps a message that came while a jump was on its way", async () => {
+  const chat = await opened(page([said(20)]));
+  const there = answer<MessagePage>();
+  around.mockReturnValueOnce(there.promise);
+  void chat.channel().jumpTo("m20");
+  hear("MESSAGE_CREATED", said(21));
+  there.give(page([said(20)]));
+  await soon();
+  expect(chat.ids()).toEqual(["m20", "m21"]);
+  // Further up it isn't next.
+  around.mockResolvedValueOnce(page([said(10)], { hasNewer: true }));
+  await chat.channel().jumpTo("m10");
+  expect(chat.ids()).toEqual(["m10"]);
+});
