@@ -47,8 +47,16 @@ export type AccessDeps = {
   readonly cameIn: (userId: string, serverId: string) => Promise<void>;
 };
 
+/** How long a drive that was found passes for one that is still there. */
+const DRIVE_FOUND_MS = 30_000;
+
 /** Lets callers through, or says why not. */
 export class Access {
+  private readonly drivesFound = new Map<
+    string,
+    { at: number; found: Promise<boolean> }
+  >();
+
   constructor(private readonly deps: AccessDeps) {}
 
   /**
@@ -75,7 +83,11 @@ export class Access {
     const driveId = await this.deps.servers
       .serverDriveId(request.clients.read, serverId)
       .catch(() => undefined);
-    await this.deps.assertCanRead(driveId ?? serverId, request);
+    if (driveId && (await this.isDriveThere(request.clients.read, driveId))) {
+      await this.assertCanReadDrive(driveId, request);
+    } else {
+      await this.deps.assertCanRead(driveId ?? serverId, request);
+    }
     const refusal = await this.refusal(
       serverId,
       request.user?.address,
@@ -94,6 +106,43 @@ export class Access {
         this.deps.callers.actor(request, claimed ?? ""),
         serverId,
       );
+  }
+
+  /** Asks for the caller's rights each time, but doesn't look the drive up. */
+  private async assertCanReadDrive(
+    driveId: string,
+    request: Context,
+  ): Promise<void> {
+    const canRead = await this.deps.authorizationService.canRead(
+      driveId as Parameters<typeof this.deps.authorizationService.canRead>[0],
+      request.user?.address,
+    );
+    if (!canRead) throw new ForbiddenError("to read this document");
+  }
+
+  /**
+   * Whether a drive is there, looked up at most every 30 seconds. The rights
+   * alone can't tell: a deleted drive may leave its grants behind.
+   */
+  private isDriveThere(
+    read: Context["clients"]["read"],
+    driveId: string,
+  ): Promise<boolean> {
+    const known = this.drivesFound.get(driveId);
+    if (known && Date.now() - known.at < DRIVE_FOUND_MS) return known.found;
+    const look = async () => {
+      try {
+        // The id of a deleted drive can be the slug of another document.
+        if ((await read.resolveIdOrSlug(driveId)) === driveId) return true;
+      } catch {
+        // The full check that follows says what is wrong.
+      }
+      this.drivesFound.delete(driveId);
+      return false;
+    };
+    const found = look();
+    this.drivesFound.set(driveId, { at: Date.now(), found });
+    return found;
   }
 
   /**
