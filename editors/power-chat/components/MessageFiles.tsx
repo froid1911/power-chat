@@ -100,17 +100,16 @@ export function useSeen<T extends Element>() {
   return [ref, seen] as const;
 }
 
-/** The same, until the element is far away again. */
+/** The same, until the element is far away again. Another may take its place. */
 export function useNear<T extends Element>() {
-  const ref = useRef<T>(null);
+  const [el, ref] = useState<T | null>(null);
   const [near, setNear] = useState(false);
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     return watchNear(el, near ? FAR_PX : AHEAD_PX, (is) => {
       if (is !== near) setNear(is);
     });
-  }, [near]);
+  }, [el, near]);
   return [ref, near] as const;
 }
 
@@ -302,10 +301,15 @@ function Picture({
   size: { width: number; height?: number; aspectRatio?: number };
 }) {
   const open = useContext(OpenPicture);
-  const [ref, near] = useNear<HTMLButtonElement>();
+  const [ref, near] = useNear<HTMLElement>();
   const [broken, setBroken] = useState(false);
   const { url, error } = useFile(message, file, near && !broken);
-  if (broken || error) return <OtherFile message={message} file={file} />;
+  if (broken || error)
+    return (
+      <div ref={ref} className="max-w-full">
+        <OtherFile message={message} file={file} />
+      </div>
+    );
   return (
     <button
       ref={ref}
