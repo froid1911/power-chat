@@ -64,6 +64,25 @@ it("keeps the kind of name someone chose through later answers", async () => {
   expect(await name()).toBe("ann.eth");
 });
 
+it("passes over saved names that nobody can see", async () => {
+  const db = await setUp();
+  const unseen = { kind: "DISPLAY_NAME", name: "\u3164" } as const;
+  await saveProfiles(
+    db,
+    new Map([
+      ["0xa", [unseen]],
+      ["0xb", [unseen, ...ANN.slice(1)]],
+    ]),
+    1000,
+  );
+  const known = await profilesOf(db, ["0xa", "0xb"]);
+  expect(known.get("0xa")).toMatchObject({ name: null, names: [] });
+  expect(known.get("0xb")).toMatchObject({
+    name: "ann.eth",
+    names: ANN.slice(1),
+  });
+});
+
 it("takes over the tables of a version that knew one name", async () => {
   const db =
     await createTestRelationalDb().createNamespace<ProfilesDB>(

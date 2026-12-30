@@ -8,7 +8,10 @@ import {
   namespaceSchemaOf,
 } from "@powerhousedao/shared/processors";
 import { sql } from "kysely";
-import { nameKey } from "../../document-models/chat-server/v2/names.js";
+import {
+  isInvisible,
+  nameKey,
+} from "../../document-models/chat-server/v2/names.js";
 import { chosenName, type NameKind, type RenownAnswer } from "./renown.js";
 
 export const PROFILES_NAMESPACE = "power-chat-profiles";
@@ -91,11 +94,16 @@ export async function profilesOf(
     .execute();
   return new Map(
     rows.map(({ address, name, names: json, chosen, checked_at }) => {
-      const names = json ? (JSON.parse(json) as RenownAnswer) : [];
+      // Older versions saved names that nobody can see, too.
+      const names = (json ? (JSON.parse(json) as RenownAnswer) : []).filter(
+        (known) => !isInvisible(known.name),
+      );
       return [
         address,
         {
-          name: chosenName(names, chosen) ?? name,
+          name:
+            chosenName(names, chosen) ??
+            (isInvisible(name ?? "") ? null : name),
           names,
           chosen,
           checkedAt: Date.parse(checked_at),
