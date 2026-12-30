@@ -459,7 +459,11 @@ export function RecordingsDialog({
             <li key={item.id}>
               <button
                 type="button"
-                onClick={() => setOpenId(item.id)}
+                onClick={() => {
+                  setOpenId(item.id);
+                  // Asked about another one, which went away meanwhile.
+                  setSure(null);
+                }}
                 className="flex w-full items-center justify-between gap-4 rounded-lg px-3 py-2.5 text-left hover:bg-[var(--pc-hover)]"
               >
                 <span className="min-w-0">

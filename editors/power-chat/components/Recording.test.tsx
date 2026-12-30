@@ -34,6 +34,7 @@ vi.mock("react", async (real) => ({
     before?.end?.();
     hooks.cells[at] = { deps, end: run() };
   },
+  useSyncExternalStore: (_watch: unknown, now: () => unknown) => now(),
 }));
 const chat = vi.hoisted(() => ({
   api: { recordings: vi.fn(), meeting: vi.fn() },
@@ -51,7 +52,7 @@ vi.mock("../lib/profiles.js", async (real) => ({
   useNames: () => (_id: string, name: string) => name,
 }));
 
-const { Transcript } = await import("./Recording.js");
+const { RecordingsDialog, Transcript } = await import("./Recording.js");
 const { useRecordings } = await import("../lib/recordings.js");
 
 const drawn = <T,>(draw: () => T): T => {
@@ -168,4 +169,35 @@ it("drops the words of whoever takes their agreement back while they show", asyn
   );
   parts.find(({ props }) => props.onClick)!.props.onClick!();
   expect(writeText).toHaveBeenCalledExactlyOnceWith("[0:00] p1: Hello.");
+});
+
+it("asks anew before it deletes a meeting, also after another one went away", () => {
+  const meeting = (id: string) =>
+    ({
+      ...{ id, title: id, state: "RECORDING", people: [], mine: true },
+      startedAt: "2026-12-30T10:00:00.000Z",
+    }) as unknown as Recording;
+  let items = [meeting("r1"), meeting("r2")];
+  const nothing = () => undefined;
+  const parts = () =>
+    partsOf(
+      drawn(() =>
+        RecordingsDialog({
+          ...{ items, members: [], isPrivate: false },
+          ...{ onChange: nothing, onClose: nothing, onError: nothing },
+        }),
+      ),
+    );
+  const button = (text: string) =>
+    parts().find(({ props }) => props.children === text);
+  const openFirst = () =>
+    parts().find(({ type }) => type === "button")!.props.onClick!();
+  openFirst();
+  button("Delete…")!.props.onClick!();
+  expect(button("Delete sound and text")).toBeDefined();
+  // Somebody else deleted it meanwhile.
+  items = [meeting("r2")];
+  openFirst();
+  expect(button("Delete sound and text")).toBeUndefined();
+  expect(button("Delete…")).toBeDefined();
 });
