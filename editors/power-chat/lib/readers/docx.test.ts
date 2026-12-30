@@ -503,6 +503,30 @@ describe("paragraph and run styles", () => {
     ).toStrictEqual(["After"]);
   });
 
+  it("begins a new page where a paragraph or its style says so", async () => {
+    const chapter = (text: string, pPr = "") =>
+      para(run(text), `<w:pStyle w:val="Chapter"/>${pPr}`);
+    const layout = await layoutOf({
+      styles: `<w:style w:type="paragraph" w:styleId="Chapter"><w:name w:val="heading 1"/><w:pPr><w:pageBreakBefore/></w:pPr></w:style>`,
+      body: [
+        chapter("One"),
+        wp("Text"),
+        chapter("Two"),
+        chapter("Same page", '<w:pageBreakBefore w:val="0"/>'),
+        para('<w:r><w:br w:type="page"/></w:r>'),
+        chapter("Three"),
+        para(run("Alone"), "<w:pageBreakBefore/>"),
+      ],
+    });
+    expect(
+      layout.pages.map((_, page) =>
+        paragraphs(layout, page).flatMap((each) =>
+          textInlines(each).map(({ text }) => text),
+        ),
+      ),
+    ).toEqual([["One", "Text"], ["Two", "Same page"], ["Three"], ["Alone"]]);
+  });
+
   it("maps Symbol, Wingdings and private-use characters", async () => {
     const chr = (...points: number[]) => String.fromCodePoint(...points);
     const symbols = [

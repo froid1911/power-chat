@@ -491,6 +491,7 @@ type ParagraphProps = {
   numId: string | null;
   ilvl: number;
   rtl: boolean;
+  newPage: boolean;
 };
 
 function defaultParagraphProps(): ParagraphProps {
@@ -505,6 +506,7 @@ function defaultParagraphProps(): ParagraphProps {
     numId: null,
     ilvl: 0,
     rtl: false,
+    newPage: false,
   };
 }
 
@@ -543,6 +545,9 @@ function applyPPr(props: ParagraphProps, pPr: XmlElement): void {
     switch (child.name) {
       case "bidi":
         props.rtl = toggleOn(child);
+        break;
+      case "pageBreakBefore":
+        props.newPage = toggleOn(child);
         break;
       case "jc": {
         const align = alignValue(attrValue(child, "val"));
@@ -1459,17 +1464,17 @@ function parseParagraph(
   paragraph: XmlElement,
   prompt: boolean,
   run: LayoutRun,
-): DocxParagraph[] {
+): { newPage: boolean; segments: DocxParagraph[] } {
   const { props, heading, baseRun } = resolveParagraph(
     paragraph,
     run.styles,
     run.numbering,
   );
-  const segments: DocxInline[][] = [];
+  const parts: DocxInline[][] = [];
   let current: DocxInline[] = [];
   const boxes: DocxBlock[][] = [];
   const onPageBreak = () => {
-    segments.push(current);
+    parts.push(current);
     current = [];
   };
   // A form field lives in one paragraph. Starting each paragraph with no
@@ -1492,9 +1497,9 @@ function parseParagraph(
   } finally {
     run.fields = outerFields;
   }
-  segments.push(current);
+  parts.push(current);
   const label = listLabel(run.numbering, props.numId ?? "0", props.ilvl);
-  return segments.map((inlines, index) => ({
+  const segments = parts.map((inlines, index): DocxParagraph => ({
     kind: "PARAGRAPH",
     inlines,
     align: props.align,
@@ -1508,6 +1513,7 @@ function parseParagraph(
     background: props.background,
     boxes: index === 0 ? boxes : [],
   }));
+  return { newPage: props.newPage, segments };
 }
 
 type CellWork = {
@@ -1662,7 +1668,7 @@ function layoutContainer(
     if (typeof child === "string" || SKIPPED.has(child.name)) continue;
     if (child.name === "p") {
       if (!takeBlock(run)) return;
-      const segments = parseParagraph(child, prompt, run);
+      const { segments } = parseParagraph(child, prompt, run);
       for (const [index, segment] of segments.entries()) {
         if (index > 0 && !takeBlock(run)) return;
         emit(segment);
@@ -1707,7 +1713,9 @@ function layoutBody(
     if (typeof child === "string" || SKIPPED.has(child.name)) continue;
     if (child.name === "p") {
       if (!takeBlock(run)) return;
-      const segments = parseParagraph(child, prompt, run);
+      const { newPage, segments } = parseParagraph(child, prompt, run);
+      if (newPage && run.pages[run.pages.length - 1].blocks.length > 0)
+        run.pendingPageBreak = true;
       for (const [index, segment] of segments.entries()) {
         if (index > 0) {
           if (
