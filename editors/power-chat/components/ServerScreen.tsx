@@ -64,7 +64,7 @@ import { pullDrive } from "../lib/sync-pull.js";
 import { AskAlone, withoutMention } from "../lib/private-question.js";
 import { wantsSound } from "../lib/sound.js";
 import { chimer, playRoomSound } from "../lib/use-sound.js";
-import { newsOf, useNews } from "../lib/use-news.js";
+import { hushShown, newsOf, useNews } from "../lib/use-news.js";
 import type { News } from "../lib/news.js";
 import { usePushHere, usePushRenewal } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
@@ -384,8 +384,8 @@ export function ServerScreen({
       // It rings instead.
       if (isCallNote(event.message.id)) return;
       const open = event.serverId === talkId && !document.hidden;
-      if (open && (active || document.hasFocus())) {
-        chimer.hush(event.message.id);
+      if (open) {
+        hushShown(event.message.id, active);
         if (active) return;
       }
       const known = talkStore.get(api)?.find((t) => t.id === event.serverId);
@@ -553,7 +553,7 @@ export function ServerScreen({
         all: mentionsAll(state)(event.message.authorId),
       }) || event.message.reply?.authorId === me.id;
     const shown = channelId === openChannelId && !document.hidden;
-    if (shown && (active || document.hasFocus())) chimer.hush(event.message.id);
+    if (shown) hushShown(event.message.id, active);
     const count = counts?.channels.find((c) => c.channelId === channelId);
     const isWanted = wantsSound({
       level: counts?.level ?? "MENTIONS",

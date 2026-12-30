@@ -9,9 +9,19 @@ import { channelTag } from "./push.js";
 import { pushDevice } from "./push-browser.js";
 import { thisWindow } from "./this-window.js";
 import { canChime, chimer } from "./use-sound.js";
+import { voice } from "./voice.js";
 
 /** Longer than this nobody waits for the server's word: better told twice. */
 const ANSWER_MS = 1_500;
+
+const isLitByCall = (): boolean =>
+  isHandheld() && ["connected", "reconnecting"].includes(voice.get().phase);
+
+/** This window shows a new message: no other one makes a sound for it. */
+export function hushShown(messageId: string, active: boolean): void {
+  // Hushed on a phone that a call keeps lit, it would make none there either.
+  if (active || (document.hasFocus() && !isLitByCall())) chimer.hush(messageId);
+}
 
 /** The message of an event, and what this window knows about its place. */
 export function newsOf(
@@ -59,6 +69,7 @@ export function useNews(about: {
     return {
       isInFront,
       isHandheld,
+      isLitByCall,
       canChime,
       fromPage: (news) =>
         address ? pushDevice.fromPage(api, chatOf(news), address) : null,

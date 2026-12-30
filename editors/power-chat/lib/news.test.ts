@@ -18,6 +18,7 @@ const news = (more: Partial<News> = {}): News => ({
 let w: {
   front: boolean;
   handheld: boolean;
+  lit: boolean;
   allowed: { hideText: boolean } | null;
   chimes: boolean;
   answer: boolean;
@@ -30,6 +31,7 @@ beforeEach(() => {
   w = {
     front: false,
     handheld: false,
+    lit: false,
     allowed: { hideText: false },
     chimes: true,
     answer: true,
@@ -39,6 +41,7 @@ beforeEach(() => {
 const deps: TellDeps = {
   isInFront: () => w.front,
   isHandheld: () => w.handheld,
+  isLitByCall: () => w.lit,
   fromPage: () => w.allowed,
   canChime: () => w.chimes,
   ask: (_news, inFront) => {
@@ -70,6 +73,17 @@ describe("a message elsewhere in the chat", () => {
 
   it("is nothing in the channel they have before them", async () => {
     w.front = true;
+    await tell(deps, news(), true);
+    expect(did).toEqual(["ask in front"]);
+  });
+
+  it("sounds there too on a phone that only a call keeps lit", async () => {
+    w.front = w.handheld = w.lit = true;
+    await tell(deps, news(), true);
+    expect(did).toEqual(["ask in front", "chime"]);
+    // They use the chat elsewhere, or were told by another page.
+    did = [];
+    w.answer = false;
     await tell(deps, news(), true);
     expect(did).toEqual(["ask in front"]);
   });

@@ -2,8 +2,10 @@
  * Keeps the screen on while something runs that nobody has to touch, such as a
  * call. The chat and the calendar use the same file, so nothing of either app
  * is here. Where the browser can't or won't, nothing happens.
+ *
+ * `needsIt`: whether this device stops what runs once its screen is dark.
  */
-export function createScreenOn(): (on: boolean) => void {
+export function createScreenOn(needsIt: () => boolean): (on: boolean) => void {
   let wanted = false;
   let asking = false;
   let askAgain = false;
@@ -30,6 +32,7 @@ export function createScreenOn(): (on: boolean) => void {
 
   return (on) => {
     if (on === wanted || !globalThis.navigator?.wakeLock) return;
+    if (on && !needsIt()) return;
     wanted = on;
     if (on) {
       // The browser ends the lock whenever the page is hidden.

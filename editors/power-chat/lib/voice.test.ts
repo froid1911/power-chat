@@ -1852,7 +1852,7 @@ describe("the screen during a call", () => {
     released = false;
     release = vi.fn(async () => void (this.released = true));
   }
-  const start = () => {
+  const start = (handheld = true) => {
     const page = Object.assign(new EventTarget(), { hidden: false });
     const locks: FakeLock[] = [];
     const give = async () => {
@@ -1863,6 +1863,8 @@ describe("the screen during a call", () => {
     const request = vi.fn(give);
     vi.stubGlobal("document", page);
     vi.stubGlobal("navigator", { wakeLock: { request } });
+    const matchMedia = () => ({ matches: handheld });
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { matchMedia }));
     const hide = async (hidden: boolean) => {
       page.hidden = hidden;
       // The browser ends it by itself.
@@ -1896,6 +1898,17 @@ describe("the screen during a call", () => {
     await settle();
     expect(locks[0].release).toHaveBeenCalledTimes(1);
     expect(held()).toBe(0);
+  });
+
+  it("is left alone on a computer, where the microphone goes on in the dark", async () => {
+    const { voice, target, request, hide, tap } = start(false);
+    await voice.join(target());
+    await hide(true);
+    await hide(false);
+    await tap();
+    expect(voice.get().phase).toBe("connected");
+    expect(request).not.toHaveBeenCalled();
+    voice.leave();
   });
 
   it("stays on through a break, and goes off when the call is taken away", async () => {
