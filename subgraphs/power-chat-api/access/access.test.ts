@@ -1,4 +1,9 @@
-import { BaseSubgraph, type Context } from "@powerhousedao/reactor-api";
+import {
+  BaseSubgraph,
+  type Context,
+  createCanonicalDocumentIdResolver,
+  ForbiddenError,
+} from "@powerhousedao/reactor-api";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CACHE_KEY } from "../core/cache.js";
 import { Servers } from "../places/servers.js";
@@ -25,8 +30,14 @@ const pass = (ms: number) => vi.setSystemTime(Date.now() + ms);
  * The chat "team" in the drive "drive", behind the check of the real host.
  * Only the reactor and the host's access lists are stand-ins.
  */
-function setUp({ policy = "DOCUMENT_PERMISSIONS", guarded = true } = {}) {
+function setUp({
+  policy = "DOCUMENT_PERMISSIONS",
+  guarded = true,
+  /** As with REACTOR_DOCUMENT_DECISIONS: a deleted document still resolves. */
+  resolvesDeleted = false,
+} = {}) {
   const documents = new Set(["team", "drive"]);
+  const everMade = new Set(documents);
   const slugs = new Map<string, string>();
   const grants = new Set([MEMBER]);
   let inDrive = true;
@@ -38,9 +49,20 @@ function setUp({ policy = "DOCUMENT_PERMISSIONS", guarded = true } = {}) {
         : [],
     })),
     resolveIdOrSlug: vi.fn(async (id: string) => {
-      const found = documents.has(id) ? id : slugs.get(id);
+      const known = resolvesDeleted ? everMade : documents;
+      const found = known.has(id) ? id : slugs.get(id);
       if (!found) throw new Error(`Document not found: ${id}`);
       return found;
+    }),
+    // Leaves out what was deleted, in both modes.
+    getMany: vi.fn(async (ids: string[]) =>
+      ids.filter((id) => documents.has(id)).map((id) => ({ header: { id } })),
+    ),
+  };
+  const write = {
+    describe: vi.fn(async (id: string) => {
+      if (!documents.has(id)) throw new Error(`Document not found: ${id}`);
+      return { documentId: id };
     }),
   };
   const isSupremeAdmin = (address?: string) =>
@@ -58,7 +80,23 @@ function setUp({ policy = "DOCUMENT_PERMISSIONS", guarded = true } = {}) {
             (address !== undefined && grants.has(address)))),
     ),
   };
-  const host = new BaseSubgraph({
+  /** Only the host itself can mark a request as a mutation, so this does. */
+  class Host extends BaseSubgraph {
+    override async resolveCanonicalDocumentId(
+      ...[id, request]: Parameters<BaseSubgraph["resolveCanonicalDocumentId"]>
+    ) {
+      if (!Object.hasOwn((request as Context).clients, "write")) {
+        return super.resolveCanonicalDocumentId(id, request);
+      }
+      return createCanonicalDocumentIdResolver(
+        (request as Context).clients,
+        "mutation",
+      )(id).catch(() => {
+        throw new ForbiddenError();
+      });
+    }
+  }
+  const host = new Host({
     readClient: read,
     authorizationService,
   } as unknown as ConstructorParameters<typeof BaseSubgraph>[0]);
@@ -74,13 +112,13 @@ function setUp({ policy = "DOCUMENT_PERMISSIONS", guarded = true } = {}) {
     cameIn: async () => undefined,
   } as unknown as AccessDeps);
   /** Each call is a request of its own. */
-  const enter = (address?: string) =>
+  const enter = (address?: string, mutates = false) =>
     access.assertCanUseServer("team", {
       user: address ? { address } : undefined,
-      clients: { read },
+      clients: mutates ? { read, write } : { read },
     } as unknown as Context);
-  const lets = (address?: string) =>
-    enter(address).then(
+  const lets = (address?: string, mutates = false) =>
+    enter(address, mutates).then(
       () => true,
       (error: { extensions?: { code?: string } }) => {
         expect(error.extensions?.code).toBe("FORBIDDEN");
@@ -91,7 +129,10 @@ function setUp({ policy = "DOCUMENT_PERMISSIONS", guarded = true } = {}) {
     documents,
     slugs,
     grants,
-    read,
+    driveLookups: () =>
+      [read.resolveIdOrSlug, read.getMany, write.describe]
+        .flatMap(({ mock }) => mock.calls as unknown[][])
+        .filter(([id]) => String(id) === "drive").length,
     assertCanRead,
     authorizationService,
     enter,
@@ -101,22 +142,24 @@ function setUp({ policy = "DOCUMENT_PERMISSIONS", guarded = true } = {}) {
 }
 
 it("looks the drive up once for many requests, and asks for the rights in each", async () => {
-  const { enter, read, authorizationService } = setUp();
+  const { enter, driveLookups, authorizationService } = setUp();
   await Promise.all(Array.from({ length: 10 }, () => enter(MEMBER)));
-  await enter(MEMBER);
+  await enter(MEMBER, true);
   // It was 11 lookups, one for each request.
-  expect(read.resolveIdOrSlug).toHaveBeenCalledTimes(1);
+  expect(driveLookups()).toBe(1);
   expect(authorizationService.canRead).toHaveBeenCalledTimes(11);
   pass(30_000);
   await enter(MEMBER);
-  expect(read.resolveIdOrSlug).toHaveBeenCalledTimes(2);
+  expect(driveLookups()).toBe(2);
 });
 
 it("refuses someone on the very next request after their grant is gone", async () => {
   const { lets, grants } = setUp();
   expect(await lets(MEMBER)).toBe(true);
+  expect(await lets(MEMBER, true)).toBe(true);
   grants.delete(MEMBER);
   expect(await lets(MEMBER)).toBe(false);
+  expect(await lets(MEMBER, true)).toBe(false);
 });
 
 it.each([true, false])(
@@ -133,6 +176,21 @@ it.each([true, false])(
     pass(1);
     for (const who of [MEMBER, STRANGER, GUEST, MEMBER]) {
       expect(await lets(who)).toBe(false);
+    }
+  },
+);
+
+it.each([true, false])(
+  "lets nobody change the chat of a deleted drive that still resolves, guarded: %s",
+  async (guarded) => {
+    const { lets, documents } = setUp({ guarded, resolvesDeleted: true });
+    expect(await lets(MEMBER, true)).toBe(true);
+    documents.delete("drive");
+    pass(30_000);
+    // A query is let in there, as before. It must not open the way for others.
+    expect(await lets(MEMBER)).toBe(true);
+    for (const who of [MEMBER, STRANGER, GUEST]) {
+      expect(await lets(who, true)).toBe(false);
     }
   },
 );

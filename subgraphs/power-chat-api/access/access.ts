@@ -132,8 +132,9 @@ export class Access {
     if (known && Date.now() - known.at < DRIVE_FOUND_MS) return known.found;
     const look = async () => {
       try {
-        // The id of a deleted drive can be the slug of another document.
-        if ((await read.resolveIdOrSlug(driveId)) === driveId) return true;
+        // Not resolveIdOrSlug: some Switchboards still resolve a deleted drive.
+        const drives = await read.getMany([driveId], { scopes: ["header"] });
+        if (drives.length > 0) return true;
       } catch {
         // The full check that follows says what is wrong.
       }
