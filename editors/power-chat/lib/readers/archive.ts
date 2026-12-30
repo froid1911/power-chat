@@ -91,8 +91,10 @@ function openTar(bytes: Uint8Array<ArrayBuffer>, cut: boolean): Opened {
     },
     take: (path, most) => {
       const file = found.files.find((each) => each.path === path);
-      if (!file || file.at + file.size > bytes.length)
-        return Promise.reject(new Unreadable(BROKEN));
+      if (!file) return Promise.reject(new Unreadable(BROKEN));
+      // It was us who left out its end, or it was never there.
+      if (file.at + file.size > bytes.length)
+        return Promise.reject(new Unreadable(cut ? TOO_LARGE : BROKEN));
       if (file.size > most) return Promise.reject(new Unreadable(TOO_LARGE));
       return Promise.resolve(bytes.slice(file.at, file.at + file.size));
     },

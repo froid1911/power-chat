@@ -98,3 +98,20 @@ it("doesn't take the time in GNU's own header for a folder", async () => {
   const posix = await withMark("ustar\x0000", "some/folder");
   expect(posix.list.entries[0].path).toBe("some/folder/a.txt");
 });
+
+it("doesn't call a file damaged that only lies too far back", async () => {
+  const tar = makeTar({ "a.txt": "A", "dump.sql": "x".repeat(193 * MB) });
+  const { list, take } = await openArchive(
+    own(gzipSync(tar, { level: 1 })),
+    "all.tgz",
+  );
+  expect(list.cut).toBe(true);
+  expect(list.entries).toHaveLength(2);
+  expect(text(await take("a.txt", MB))).toBe("A");
+  await expect(take("dump.sql", 64 * MB)).rejects.toThrow(/too much/);
+  const half = makeTar({ a: "x".repeat(5000) }).slice(0, 2000);
+  for (const file of [half, own(gzipSync(half))]) {
+    const really = await openArchive(file, "a.tar");
+    await expect(really.take("a", MB)).rejects.toThrow(/damaged/);
+  }
+});
