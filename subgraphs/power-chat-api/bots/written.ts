@@ -4,6 +4,7 @@ import { timesInAnswer, timesInCode, timesInPage } from "./write-times.js";
 import type { AppDoc } from "./apps.js";
 import {
   asPage,
+  asTable,
   type Chart,
   drawnInto,
   drawnIntoFile,
@@ -31,6 +32,11 @@ import { fileNamed, type MadeFile, MOST_FILES, textFile } from "./turn.js";
 
 /** With the links to documents, which nobody reads. A message has 4,000. */
 const MOST_WITH_SOURCES = 3_900;
+
+const NO_WHOLE =
+  "*This is only the beginning. The rest is too long for a message, and it can't be sent here as a file.*";
+/** For the line that says what is missing. */
+const MOST_OF_MISSING = 200;
 
 export type Written = {
   content: string;
@@ -89,6 +95,21 @@ export function pageInBlock(said: string): string {
 const PAGE = /```html[ \t]*\n([\s\S]*?)(?:\n```|$)/i;
 const DOC_MARK = /\[\[\s*d\d+(?:\s*[,;]\s*d\d+)*\s*\]\]/g;
 
+/** The first of these that this chat takes, by its ending. */
+function firstTaken(
+  nameFor: (end: string) => string,
+  ways: ReadonlyArray<[end: string, text: string]>,
+): MadeFile | null {
+  for (const [end, text] of ways) {
+    try {
+      return textFile(nameFor(end), text);
+    } catch {
+      // It takes no such files.
+    }
+  }
+  return null;
+}
+
 /**
  * The page of an answer that is too long for a message, as a file: it shows
  * there in the same way, and cut in two it would be broken. The answer keeps
@@ -117,13 +138,9 @@ function pageApart(
   const rest = [around || harmlessName(title), [...marks].join(" ")]
     .filter(Boolean)
     .join(around ? "\n\n" : " ");
-  try {
-    const name = fileNamed(shortName(title, 60)) || "page";
-    return { rest, file: textFile(nameFor(name, "html"), page) };
-  } catch {
-    // This chat takes no such files.
-    return null;
-  }
+  const name = fileNamed(shortName(title, 60)) || "page";
+  const file = firstTaken((end) => nameFor(name, end), [["html", page]]);
+  return file && { rest, file };
 }
 
 export function writtenAs(of: {
@@ -141,6 +158,8 @@ export function writtenAs(of: {
   taken?: readonly string[];
   /** Beside the answer, as a note is: only with the charts that it names. */
   isBeside?: boolean;
+  /** With the sources; less when a line about what is missing needs room. */
+  most?: number;
 }): Written {
   const {
     files: given,
@@ -149,6 +168,7 @@ export function writtenAs(of: {
     cited,
     named,
     ends,
+    most = MOST_WITH_SOURCES,
   } = of;
   const said = pageInBlock(of.said);
   const { taken = [], isBeside = false } = of;
@@ -169,16 +189,16 @@ export function writtenAs(of: {
     (one) => here.has(one) || !(isBeside || inFiles.has(one)),
   );
   const text = settled(plain(said, cited).trim(), shown);
-  const fit = (words: boolean) =>
+  const fit = (words: boolean, note = "*The whole answer is in the file.*") =>
     fitting({
       expand: (body) => timesInAnswer(body, moments, words),
       text: withMarks(text, shown),
       named,
-      most: MOST_WITH_SOURCES,
+      most,
       mostText: MOST_IN_A_MESSAGE,
       // What was cut off still has its charts under it.
-      shorter: (long, most) => withMarks(beginningOf(long, most), shown),
-      note: "*The whole answer is in the file.*",
+      shorter: (long, upTo) => withMarks(beginningOf(long, upTo), shown),
+      note,
       ends,
     });
   let message = fit(false);
@@ -205,28 +225,51 @@ export function writtenAs(of: {
       said: apart.rest,
       files: [apart.file, ...given].slice(0, MOST_FILES),
     });
-  if (message.isCut && text.length <= MOST_IN_A_MESSAGE) message = fit(true);
-  for (const doc of message.docs) docs.add(doc);
-  const drawn = drawnInto(message.text, shown, MOST_WITH_SOURCES);
+  const asWords = message.isCut && text.length <= MOST_IN_A_MESSAGE;
+  if (asWords) message = fit(true);
   if (message.isCut) {
     const whole = withTitles(
       withTables(plain(said), charts),
       named,
       "MARKDOWN",
     );
-    for (const doc of whole.docs) docs.add(doc);
-    more.push(
-      textFile(
-        nameFor("answer", "md"),
-        timesInAnswer(whole.text, moments, true),
-      ),
+    const all = timesInAnswer(whole.text, moments, true);
+    const file = firstTaken(
+      (end) => nameFor("answer", end),
+      [
+        ["md", all],
+        ["txt", all],
+      ],
     );
+    if (file) {
+      more.push(file);
+      for (const doc of whole.docs) docs.add(doc);
+    } else message = fit(asWords, NO_WHOLE);
   }
+  for (const doc of message.docs) docs.add(doc);
+  const drawn = drawnInto(message.text, shown, most);
+  const missing: string[] = [];
   for (const { of } of drawn.left) {
     const name = fileNamed(of.title) || "chart";
-    more.push(textFile(nameFor(name, "html"), asPage(of)));
+    const file = firstTaken(
+      (end) => nameFor(name, end),
+      [
+        ["html", asPage(of)],
+        ["md", asTable(of)],
+        ["txt", asTable(of)],
+      ],
+    );
+    if (file) more.push(file);
+    else missing.push(`the chart “${of.title}”`);
   }
   files.splice(Math.max(0, MOST_FILES - more.length));
   files.unshift(...more);
-  return { content: drawn.text, files, docs };
+  if (missing.length === 0) return { content: drawn.text, files, docs };
+  const line = `*There was no room for ${harmlessName(missing.join(", "), 80)}.*`;
+  const content = [drawn.text, line].filter(Boolean).join("\n\n");
+  // Said in any case, so the rest has to be shorter.
+  if (content.length > MOST_WITH_SOURCES && most === MOST_WITH_SOURCES) {
+    return writtenAs({ ...of, most: MOST_WITH_SOURCES - MOST_OF_MISSING });
+  }
+  return { content, files, docs };
 }

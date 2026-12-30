@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { AppDoc } from "./apps.js";
 import {
   asMarks,
@@ -337,6 +337,22 @@ it("gives a page that goes along a name that no other file has", () => {
     "Open calls-3.html",
     "open calls.html",
   ]);
+});
+
+const long = "All of it matters here. ".repeat(200);
+
+it("sends the whole answer as another file, or none, where some can't be sent", () => {
+  onTestFinished(() => void vi.unstubAllEnvs());
+  vi.stubEnv("POWER_CHAT_BLOCKED_FILE_TYPES", "md");
+  const other = write(long);
+  expect(other.files.map(({ fileName }) => fileName)).toEqual(["answer.txt"]);
+  expect(other.content).toContain("*The whole answer is in the file.*");
+  vi.stubEnv("POWER_CHAT_BLOCKED_FILE_TYPES", "md,txt");
+  const none = write(`${long} [[d1]]`);
+  expect(none.files).toEqual([]);
+  expect(none.content).toMatch(/^All of it matters here\./);
+  expect(none.content).toContain("it can't be sent here as a file.*");
+  expect(none.content).not.toContain("in the file");
 });
 
 it("leaves a page that fits where it is", () => {

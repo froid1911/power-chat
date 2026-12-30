@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   drawsItself,
   isWebPage,
@@ -497,6 +497,22 @@ describe("where a chart stands", () => {
     const sent = write("Look", { charts: [{ id: "c1", of: large }] });
     expect(sent.content).toBe("Look");
     expect(sent.files[0].fileName).toBe("Large-one.html");
+  });
+
+  it("sends its numbers where no page can be sent, or says that it is missing", () => {
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const text = "word ".repeat(660).trim();
+    vi.stubEnv("POWER_CHAT_BLOCKED_FILE_TYPES", "html");
+    const { content, files } = write(`${text}\n\n[[c1]]`);
+    expect(content).toBe(text);
+    expect(files.map(({ fileName }) => fileName)).toEqual(["Cities.md"]);
+    expect(files[0].text).toContain("| Berlin | 2 |");
+    vi.stubEnv("POWER_CHAT_BLOCKED_FILE_TYPES", "html,md,txt");
+    const none = write(`${text}\n\n[[c1]]`);
+    expect(none.content).toBe(
+      `${text}\n\n*There was no room for the chart “Cities”.*`,
+    );
+    expect(none.files).toEqual([]);
   });
 
   it("still shows it when the text is cut, with a table in the whole", () => {
