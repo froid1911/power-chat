@@ -71,7 +71,7 @@ export function isMereThanks(content: string): boolean {
   if (said.length > 60) return false;
   // A file can come without a word.
   if (said === "" || BESIDE_THANKS.test(said)) return false;
-  return !/[\p{L}\p{N}?]/u.test(said) || THANKS.test(said);
+  return !/[\p{L}\p{N}?？؟⸮❓❔]/u.test(said) || THANKS.test(said);
 }
 
 /** Where a reference may lead: to a message, by the address the app opens, and who wrote it. */

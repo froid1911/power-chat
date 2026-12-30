@@ -56,6 +56,8 @@ describe("who is spoken to", () => {
       "",
       "@Fred",
       "?",
+      "@Fred ？",
+      "؟",
       "again",
       "@Fred for that",
     ]) {
