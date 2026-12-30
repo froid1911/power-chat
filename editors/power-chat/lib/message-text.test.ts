@@ -130,6 +130,21 @@ describe("a line of a message", () => {
       expect(line(`[${lie}](https://evil.io)`), lie).toBe(
         `[${lie}]([link https://evil.io])`,
       );
+    // Neither marks around it nor brackets around the address hide that.
+    for (const lie of [
+      ...["**bank.com**", "*bank.com*", "_bank.com_", "~~bank.com~~"],
+      ...["`bank.com`", "***bank.com***", "ba**nk**.com", "**`bank.com`**"],
+      ...["<https://bank.com>", " **https://bank.com/login**"],
+    ])
+      expect(line(`[${lie}](https://evil.io)`), lie).toBe(
+        `[${lie}]([link https://evil.io])`,
+      );
+    expect(line('[bank.com](<https://evil.io> "Hi") now')).toBe(
+      '[bank.com](<[link https://evil.io quiet]> "Hi") now',
+    );
+    expect(line("[**a.io**](https://docs.a.io)")).toBe(
+      "[link https://docs.a.io as [b a.io]]",
+    );
     for (const no of ["javascript:alert(1)", "data:text/html,x", "/etc", "x"])
       expect(line(`[a](${no})`), no).toBe(`[a](${no})`);
   });

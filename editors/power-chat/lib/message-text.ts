@@ -153,6 +153,7 @@ export function piecesOf(text: string, depth = 0): Piece[] {
     const label = at.label ?? at.label2;
     const bold = at.b ?? at.b2;
     const italic = at.i ?? at.i2;
+    const name = to ? withoutLinks(inside(label)) : [];
     if (at.code !== undefined)
       add({
         is: "code",
@@ -165,17 +166,17 @@ export function piecesOf(text: string, depth = 0): Piece[] {
     else if (bold) add({ is: "b", in: inside(bold) });
     else if (italic) add({ is: "i", in: inside(italic) });
     else if (at.s) add({ is: "s", in: inside(at.s) });
-    else if (to && !at.here && claimsAnother(label, to)) {
+    else if (to && !at.here && claimsAnother(wordsOf(name), to)) {
       // As it is written, so that everyone sees where it leads.
-      const start = whole.indexOf("](") + 2;
+      const start = whole.indexOf(to, whole.indexOf("[") + label.length + 3);
       add(whole.slice(0, start));
       add({ is: "link", to, ...(!at.to2 && { quiet: true }) });
-      add(whole.slice(start).replace(to, ""));
+      add(whole.slice(start + to.length));
     } else if (to)
       add({
         is: "link",
         to,
-        ...(label.trim() && { in: withoutLinks(inside(label)) }),
+        ...(label.trim() && { in: name }),
         ...(!at.to2 && { quiet: true }),
       });
     else if (at.quiet) add({ is: "link", to: at.quiet, quiet: true });
