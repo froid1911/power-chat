@@ -87,3 +87,15 @@ it("doesn't wait for a slow Renown", async () => {
   expect(await book.latest("0xa", 0, 30)).toBeUndefined();
   expect(performance.now() - start).toBeLessThan(1000);
 });
+
+it("reaches everyone in turn at a Renown that answers for a few only", async () => {
+  const { book, clock } = await setUp((addresses) =>
+    named("Ann")(addresses.slice(0, 2)),
+  );
+  const all = ["0xa", "0xb", "0xc", "0xd", "0xe"];
+  for (let i = 0; i < 3; i++) {
+    await book.refresh(all);
+    clock.now += 100_000;
+  }
+  expect([...(await book.known(all)).keys()].sort()).toEqual(all);
+});

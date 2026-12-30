@@ -37,7 +37,10 @@ const TIMEOUT_MS = 5_000;
 const MAX_NAME = 64;
 /** At most this many people in one question. */
 export const BATCH = 100;
-/** Renown's profile call answers for one person, so only a few are asked for. */
+/**
+ * Renown's profile call answers for one person, so only the first few are
+ * asked for. The others are missing from the answer.
+ */
 const MAX_SINGLE = 20;
 
 /** The Renown this Switchboard checks sign-ins with. */
@@ -236,9 +239,9 @@ const post = (url: string, body: unknown, signal: AbortSignal) =>
   });
 
 /**
- * The names of these addresses (in lower case). Someone without any is in the
- * answer too. Fails when Renown can't be asked, which says nothing about
- * anyone.
+ * The names of these addresses (in lower case). Someone who was asked for and
+ * has none is in the answer too. Fails when Renown can't be asked, which says
+ * nothing about anyone.
  */
 export async function readProfiles(
   addresses: string[],

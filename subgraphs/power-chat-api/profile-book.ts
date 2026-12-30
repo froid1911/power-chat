@@ -59,6 +59,9 @@ export class ProfileBook {
       if (already) waits.add(already);
       else old.push(address);
     }
+    // An older Renown answers for the first few only: each gets a turn.
+    const askedAt = (address: string) => known.get(address)?.checkedAt ?? 0;
+    old.sort((a, b) => askedAt(a) - askedAt(b));
     if (old.length > 0) {
       if (this.clock() < this.pausedUntil) {
         throw new Error("Renown didn't answer a moment ago.");
