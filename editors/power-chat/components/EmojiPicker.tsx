@@ -287,7 +287,10 @@ export function EmojiPicker({
         <input
           autoFocus
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setHover(null);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && results?.[0]) {
               e.preventDefault();
@@ -325,6 +328,8 @@ export function EmojiPicker({
         <div
           ref={gridRef}
           onScroll={onScroll}
+          onMouseLeave={() => setHover(null)}
+          onBlur={() => setHover(null)}
           className="pc-scroll relative min-w-0 flex-1 overflow-y-auto px-1.5 pb-2"
         >
           {results && state === "there" ? (

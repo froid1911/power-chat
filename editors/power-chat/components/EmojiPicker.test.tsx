@@ -45,6 +45,14 @@ describe("the open picker", () => {
     picker = open();
   });
   const grid = () => picker.find(({ props }) => !!props.onScroll);
+  const input = () => picker.find(({ type }) => type === "input");
+  const cell = () => picker.find(({ props }) => !!props.onMouseEnter);
+  /** The large emoji in the line at the bottom. */
+  const named = () =>
+    picker
+      .elements()
+      .find(({ props }) => props.className === "text-[24px] leading-none")
+      ?.props.children;
 
   it("puts the chosen category on top and marks that one", () => {
     const sections = [
@@ -66,5 +74,24 @@ describe("the open picker", () => {
     expect(box.scrollTop).toBe(300);
     grid().props.onScroll();
     expect(category().props["aria-current"]).toBe(true);
+  });
+
+  it("names what Enter picks, once the pointer is done with another", () => {
+    cell().props.onMouseEnter();
+    const pointedAt = named();
+    input().props.onChange({ target: { value: "rocket" } });
+    const shown = named();
+    expect(shown).not.toBe(pointedAt);
+    input().props.onKeyDown({ key: "Enter", preventDefault: () => undefined });
+    expect(onPick).toHaveBeenCalledWith(shown);
+  });
+
+  it("forgets a cell that the pointer or the keyboard left", () => {
+    cell().props.onMouseEnter();
+    grid().props.onMouseLeave();
+    expect(named()).toBeUndefined();
+    cell().props.onFocus();
+    grid().props.onBlur();
+    expect(named()).toBeUndefined();
   });
 });
