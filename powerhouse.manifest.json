@@ -98,6 +98,11 @@
       "default": "on"
     },
     {
+      "name": "POWER_CHAT_WEBHOOK_HOSTS",
+      "type": "var",
+      "description": "Hosts of bots' services that may be private and without https, each with its port, comma-separated, such as localhost:3773,box.lan:3773. Every administrator of every chat on this Switchboard can send to them, so name few."
+    },
+    {
       "name": "CLAMAV_HOST",
       "type": "var",
       "description": "A clamd server to scan files with before anyone downloads them. Unset, files aren't scanned."

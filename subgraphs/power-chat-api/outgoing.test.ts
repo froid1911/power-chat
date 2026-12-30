@@ -1,5 +1,6 @@
 import type { LookupAddress } from "node:dns";
 import { describe, expect, it } from "vitest";
+import manifest from "../../powerhouse.manifest.json" with { type: "json" };
 import {
   ANSWER_FOR_MS,
   answerToken,
@@ -122,6 +123,14 @@ describe("the addresses of services", () => {
     const env = { POWER_CHAT_WEBHOOK_HOSTS: "a.example" };
     expect(hostsNamed(env, (text) => warned.push(text)).size).toBe(0);
     expect(warned).toHaveLength(1);
+  });
+
+  it("are refused with a setting that a host can offer", async () => {
+    const refusal = await checkedAddress("http://localhost:1/a", named, inside)
+      .then(() => "")
+      .catch((error: Error) => error.message);
+    const setting = /[A-Z]+(?:_[A-Z]+)+/.exec(refusal)?.[0];
+    expect(manifest.config.map(({ name }) => name)).toContain(setting);
   });
 });
 
