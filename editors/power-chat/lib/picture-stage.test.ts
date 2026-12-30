@@ -16,10 +16,12 @@ afterEach(() => {
 /** The viewer with one of several files, and fingers beside what it shows. */
 function open(video: boolean) {
   const look = new Map<string, string>();
+  const over: { question: object | null } = { question: null };
   const screen = { width: 400, height: 800 };
   const view = Object.assign(new EventTarget(), {
     clientWidth: screen.width,
     toggleAttribute: () => true,
+    querySelector: () => over.question,
     style: { setProperty: (name: string, to: string) => look.set(name, to) },
     getBoundingClientRect: () => ({ left: 0, top: 0, ...screen }),
   });
@@ -49,7 +51,17 @@ function open(video: boolean) {
       }),
     );
   return {
-    ...{ finger, onGo, end: () => stage.end() },
+    ...{ finger, onGo, over, end: () => stage.end() },
+    /** As Safari tells of two fingers on a touchpad. */
+    touchpad: (scale: number) => {
+      for (const type of ["gesturestart", "gesturechange"])
+        view.dispatchEvent(
+          Object.assign(new Event(type), {
+            ...{ clientX: 200, clientY: 400 },
+            scale: type === "gesturestart" ? 1 : scale,
+          }),
+        );
+    },
     zoom: () => Number(look.get("--pc-zoom")),
     pinch: () => {
       finger("down", 1, 180);
@@ -83,5 +95,16 @@ it("doesn't zoom a video, so that a swipe still leads to the next one", () => {
   expect(zoom()).toBe(1);
   swipe();
   expect(onGo).toHaveBeenCalledExactlyOnceWith(1);
+  end();
+});
+
+it("zooms with a touchpad in Safari, but not behind a question", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const { touchpad, over, zoom, end } = open(false);
+  touchpad(2);
+  expect(zoom()).toBe(2);
+  over.question = {};
+  touchpad(1.5);
+  expect(zoom()).toBe(2);
   end();
 });

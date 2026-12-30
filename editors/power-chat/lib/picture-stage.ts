@@ -242,6 +242,7 @@ export function runStage(
     const { scale, clientX, clientY } = e as Event &
       Record<"scale" | "clientX" | "clientY", number>;
     if (e.type === "gesturestart") started = place.zoom;
+    if (leaving || view.querySelector("[role=dialog]")) return;
     zoomTo(started * scale, spotOf({ clientX, clientY }), place, false);
   };
   view.addEventListener("gesturestart", pinch, ours);
