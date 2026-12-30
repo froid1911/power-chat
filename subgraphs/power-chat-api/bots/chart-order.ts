@@ -10,7 +10,8 @@ const FORMS: Intl.DateTimeFormatOptions[] = [
   { month: "long", day: "numeric" },
   { month: "short", day: "numeric" },
 ];
-const wordsIn = (text: string) => text.toLowerCase().match(/\p{L}+/gu) ?? [];
+const wordsIn = (text: string): string[] =>
+  text.toLowerCase().match(/\p{L}+/gu) ?? [];
 
 /** Words of days and months. */
 function daysIn(language: string): string[] {
@@ -43,6 +44,31 @@ const isAlike = (a: string, b: string) =>
 /** "5th", "10 am". */
 const BESIDE_A_NUMBER = /(?<=\d)(?:\s?[ap]\.?m|st|nd|rd|th|er)\b/g;
 
+/** A day, two days or a week further. */
+const STEPS = [1, 2, 7];
+/** Where hours, days of a month and weeks of a year begin anew. */
+const ENDS = [12, 24, 28, 29, 30, 31, 52, 53];
+
+/** Whether numbers go on, also from week 52 to 1 and from Q4 2025 to Q1 2026. */
+function goOn(numbers: readonly number[][]): boolean {
+  const pairs = numbers.slice(1).map((now, at) => ({ now, was: numbers[at] }));
+  const isLater = pairs.every(({ now, was }) => {
+    const year = now[now.length - 1];
+    const isNextYear =
+      now.length > 1 && year > 20 && year === was[was.length - 1] + 1;
+    return now[0] >= was[0] || isNextYear;
+  });
+  if (isLater) return true;
+  return STEPS.some((step) =>
+    pairs.every(({ now: [now], was: [was] }) => {
+      const next = was + step;
+      return (
+        now === next || ENDS.some((end) => was <= end && now === next - end)
+      );
+    }),
+  );
+}
+
 /**
  * Whether labels are days or something else that goes on. Names can have a
  * number as well, such as "Windows 11", so this has to be sure: besides words
@@ -58,16 +84,18 @@ export function areInOrder(
     ? usual
     : [...usual, ...daysIn(language)];
   const last = labels.length - 1;
-  const words = labels.map((label, at) =>
-    wordsIn(
-      label
-        // The last one is often not over yet: "Week 12 (so far)".
-        .replace(at === last ? /\s*\(.*\)$/ : "", "")
-        .toLowerCase()
-        .replace(BESIDE_A_NUMBER, ""),
-    ),
+  const plain = labels.map((label, at) =>
+    // The last one is often not over yet: "Week 12 (so far)".
+    label.replace(at === last ? /(?<=\d.*)\s*\(.*\)$/ : "", ""),
   );
-  const others = words.map((own) => own.filter((one) => !isOfDays(one, days)));
+  const words = plain.map((label) =>
+    wordsIn(label.toLowerCase().replace(BESIDE_A_NUMBER, "")),
+  );
+  // "Set 3" isn't a day of settembre: one that all have doesn't tell a day.
+  const isInAll = (word: string) => words.every((own) => own.includes(word));
+  const others = words.map((own) =>
+    own.filter((one) => isInAll(one) || !isOfDays(one, days)),
+  );
   // "under 18 years, 18–24, 25–34"
   if (last > 2 && others.slice(1, -1).every((own) => own.length === 0)) {
     return true;
@@ -75,11 +103,9 @@ export function areInOrder(
   const isShared = (word: string) =>
     others.every((own) => own.some((one) => isAlike(one, word)));
   if (!others.flat().every(isShared)) return false;
-  const numbers = labels.map((label) => Number(/\d+/.exec(label)));
   return (
     others.flat().length === 0 ||
     words.some((own, at) => own.length > others[at].length) ||
-    // In a new month or year it begins anew.
-    numbers.every((one, at) => at === 0 || one >= numbers[at - 1] || one <= 7)
+    goOn(plain.map((label) => (label.match(/\d+/g) ?? []).map(Number)))
   );
 }

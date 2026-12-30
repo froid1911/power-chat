@@ -193,6 +193,11 @@ describe("what a chart is made of", () => {
       ["Excel 2024", "Office 2024", "Photoshop 2024", "Acrobat 2024"],
       // They share it, but don't go on.
       ["Warehouse 101", "Warehouse 205", "Warehouse 87", "Warehouse 40"],
+      ["Warehouse 3", "Warehouse 1", "Warehouse 4", "Warehouse 2"],
+      ["Warehouse 3", "Warehouse 4", "Warehouse 1", "Warehouse 2"],
+      ["Warehouse 12", "Warehouse 5", "Warehouse 9", "Warehouse 1"],
+      // Nor is "Set" a day of settembre when all have it.
+      ["Set 10100", "Set 20500", "Set 8700", "Set 4000", "Set 3000"],
     ]) {
       expect(kindOf(names), names.join()).toBe("BARS");
     }
@@ -221,6 +226,10 @@ describe("what a chart is made of", () => {
       ],
       ["Q1 2025/2026", "Q2 2025/2026", "Q3 2025/2026", "Q4 2025/2026"],
       ["Week 50", "Week 51", "Week 52", "Week 1", "Week 2 (so far)"],
+      ["Quarter 3 2025", "Quarter 4 2025", "Quarter 1 2026", "Quarter 2 2026"],
+      ["5 January", "12 January", "19 January", "26 January"],
+      ["Monday 12", "Monday 19", "Monday 26", "Monday 2", "Monday 9"],
+      ["22 hours", "23 hours", "0 hours", "1 hour", "2 hours", "3 hours"],
       ["1 day", "2 days", "3 days", "4 days", "5 days", "6 days", "7 days"],
       ["9 am", "10 am", "11 am", "12 pm", "1 pm", "2 pm", "3 pm", "4 pm"],
     ]) {
