@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useBack } from "../lib/back.js";
 import { isBot } from "../lib/bots.js";
+import { closeOnEscape } from "../lib/escape.js";
 import { initials } from "../lib/initials.js";
 import { useBot, usePicture } from "../lib/profiles.js";
 import { hasArrived, isPicture, isWebhook } from "../lib/webhooks.js";
@@ -212,13 +213,11 @@ export function Modal({
         opener.focus({ preventScroll: true });
     };
   }, [opener]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && onClose) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const close = useRef(onClose);
+  useLayoutEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => closeOnEscape(() => close.current?.()), []);
   // Only as it opens: later it would take the focus from what is worked on.
   useEffect(() => {
     // Keep a field that asked for focus itself, such as a confirm button.
