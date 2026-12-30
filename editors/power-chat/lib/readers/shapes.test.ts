@@ -85,6 +85,20 @@ describe("outlines", () => {
       );
   });
 
+  it("measure the head of an arrow by the shorter side of its box", () => {
+    const path = (name: string, w: number, h: number) =>
+      outlineOf(name, w, h, {}).path;
+    expect(path("downArrow", 300, 100)).toBe(
+      "M75 0L75 50L0 50L150 100L300 50L225 50L225 0Z",
+    );
+    expect(path("upArrow", 150, 100)).toBe(
+      "M37.5 100L37.5 50L0 50L75 0L150 50L112.5 50L112.5 100Z",
+    );
+    expect(path("rightArrow", 100, 300)).toBe(
+      "M0 75L50 75L50 0L100 150L50 300L50 225L0 225Z",
+    );
+  });
+
   it("lead connectors around the outside of what they connect", () => {
     const path = (name: string, ...[adj1, adj2, adj3]: number[]) =>
       outlineOf(name, 10, 100, { adj1, adj2, adj3 }).path;

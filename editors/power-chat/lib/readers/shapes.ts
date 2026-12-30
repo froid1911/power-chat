@@ -204,8 +204,8 @@ export function outlineOf(
     w * (0.5 + (adjust.adj1 ?? -20_833) / 100_000),
     h * (0.5 + (adjust.adj2 ?? 62_500) / 100_000),
   ];
-  const headOf = (length: number, across: number) =>
-    Math.min(length, across * by("adj2", 0.5, 20));
+  const headOf = (length: number) =>
+    Math.min(length, short * by("adj2", 0.5, 20));
 
   switch (name) {
     case "roundRect":
@@ -402,41 +402,33 @@ export function outlineOf(
     case "leftArrow":
       return closed(
         polygon(
-          arrow(w, h, by("adj1", 0.5), headOf(w, h)).map(([x, y]) => [
-            w - x,
-            y,
-          ]),
+          arrow(w, h, by("adj1", 0.5), headOf(w)).map(([x, y]) => [w - x, y]),
         ),
         beside(0, (h * (1 - by("adj1", 0.5))) / 2),
       );
     case "downArrow":
       return closed(
-        polygon(upright(arrow(h, w, by("adj1", 0.5), headOf(h, w)))),
+        polygon(upright(arrow(h, w, by("adj1", 0.5), headOf(h)))),
         beside((w * (1 - by("adj1", 0.5))) / 2),
       );
     case "upArrow":
       return closed(
         polygon(
           upright(
-            arrow(h, w, by("adj1", 0.5), headOf(h, w)).map(([x, y]) => [
-              h - x,
-              y,
-            ]),
+            arrow(h, w, by("adj1", 0.5), headOf(h)).map(([x, y]) => [h - x, y]),
           ),
         ),
         beside((w * (1 - by("adj1", 0.5))) / 2),
       );
     case "leftRightArrow":
       return closed(
-        polygon(
-          arrow(w, h, by("adj1", 0.5), Math.min(w / 2, headOf(w, h)), true),
-        ),
+        polygon(arrow(w, h, by("adj1", 0.5), Math.min(w / 2, headOf(w)), true)),
       );
     case "upDownArrow":
       return closed(
         polygon(
           upright(
-            arrow(h, w, by("adj1", 0.5), Math.min(h / 2, headOf(h, w)), true),
+            arrow(h, w, by("adj1", 0.5), Math.min(h / 2, headOf(h)), true),
           ),
         ),
       );
@@ -777,7 +769,7 @@ export function outlineOf(
       // Bent, striped and curved arrows are at least arrows.
       if (name.endsWith("Arrow"))
         return closed(
-          polygon(arrow(w, h, by("adj1", 0.5), headOf(w, h))),
+          polygon(arrow(w, h, by("adj1", 0.5), headOf(w))),
           beside(0, (h * (1 - by("adj1", 0.5))) / 2),
         );
       return all([
