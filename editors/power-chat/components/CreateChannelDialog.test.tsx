@@ -59,3 +59,17 @@ it("takes no name of which nothing can be seen", () => {
   dialog.name("\u2764\ufe0f");
   expect(dialog.button().disabled).toBe(true);
 });
+
+it("takes back what went wrong while it tries again", async () => {
+  const onCreate = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new Error("You are offline"))
+    .mockReturnValue(new Promise(() => undefined));
+  const dialog = open(onCreate);
+  dialog.name("news");
+  await dialog.submit();
+  expect(dialog.says("You are offline")).toBe(true);
+  await dialog.submit();
+  expect(dialog.button().children).toBe("Creating…");
+  expect(dialog.says("You are offline")).toBe(false);
+});

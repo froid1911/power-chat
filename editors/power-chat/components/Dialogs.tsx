@@ -416,6 +416,7 @@ export function CreateChannelDialog({
     e.preventDefault();
     if (!slug || busy || draft.reading) return;
     setBusy(true);
+    setError(null);
     try {
       await onCreate({
         name: slug,
