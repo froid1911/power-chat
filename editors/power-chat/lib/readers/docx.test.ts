@@ -2226,7 +2226,7 @@ describe("what Word shows and a simple reader would lose", () => {
       const [table] = tables(layout);
       const count =
         paragraph?.inlines.length ??
-        table.rows.reduce((sum, row) => sum + row.length, 0);
+        table.rows.reduce((sum, row) => sum + 1 + row.length, 0);
       expect(count).toBe(DOCX_MOST_PARTS);
     }
   });
@@ -2257,5 +2257,17 @@ describe("what Word shows and a simple reader would lose", () => {
     expect(wide.cut).toBe(false);
     expect(wide.table.columns).toHaveLength(100);
     expect(wide.table.rows.map((row) => row.length)).toEqual([1, 100]);
+  });
+
+  it("ends a table with too many rows, also where they are empty", async () => {
+    for (const row of ["<w:tr/>", `<w:tr>${"<w:tc/>".repeat(9)}</w:tr>`]) {
+      const layout = await layoutOf({
+        body: `<w:tbl>${row.repeat(50_000)}</w:tbl>`,
+      });
+      expect(layout.cut).toBe(true);
+      const { rows } = tables(layout)[0];
+      const cells = rows.reduce((sum, each) => sum + each.length, 0);
+      expect(rows.length + cells).toBe(DOCX_MOST_PARTS);
+    }
   });
 });

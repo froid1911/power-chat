@@ -153,7 +153,7 @@ export type DocxLayout = {
 
 /** The most blocks a preview lays out, counting those in tables, so a huge file doesn't stall the page. */
 export const DOCX_MOST_BLOCKS = 4000;
-/** The same for what is in them: cells, and pieces of a line such as a tab. */
+/** The same for what is in them: rows, cells, and pieces of a line such as a tab. */
 export const DOCX_MOST_PARTS = 40_000;
 
 /** The most columns of a table. Word itself has at most 63. */
@@ -1736,6 +1736,7 @@ function parseTable(
   const workRows: CellWork[][] = [];
   let rowColumns = 0;
   for (let rowIndex = 0; rowIndex < rowElements.length; rowIndex += 1) {
+    if (!takePart(run)) break;
     const workRow: CellWork[] = [];
     const continued = new Set<number>();
     const activeBefore = new Map(openMerges);
