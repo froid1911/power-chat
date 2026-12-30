@@ -24,6 +24,7 @@ import {
   type Piece,
   piecesOf,
   textsOf,
+  wordsOf,
 } from "../../../editors/power-chat/lib/message-text.js";
 import {
   detailWords,
@@ -122,7 +123,8 @@ function withKnownLinks(text: string, known: ReadonlySet<string>): string {
     const to = in1 ?? in2 ?? quiet ?? "";
     if (!known.has(to)) made += broken(whole);
     else if (!words?.trim() || words.trim() === to) made += `<${to}>`;
-    else if (showsAddress(words)) made += `${broken(words)} (<${to}>)`;
+    else if (showsAddress(wordsOf(piecesOf(words))))
+      made += `${broken(words)} (<${to}>)`;
     else made += `[${words}](<${to}>)`;
   }
   return made + broken(text.slice(last));
@@ -168,7 +170,7 @@ export function leaks(content: string, known: ReadonlySet<string>): boolean {
       .some(({ to, in: words }) => {
         if (momentIn(to)) return false;
         if (!known.has(to)) return true;
-        return words !== undefined && showsAddress(JSON.stringify(words));
+        return words !== undefined && showsAddress(wordsOf(words));
       });
   });
 }

@@ -587,7 +587,8 @@ function linkWords(link: Extract<Piece, { is: "link" }>): string {
     : words;
 }
 
-const wordsOf = (pieces: Piece[]): string =>
+/** What pieces say, without how they look. */
+export const wordsOf = (pieces: Piece[]): string =>
   pieces
     .map((piece) => {
       if (typeof piece === "string") return piece;

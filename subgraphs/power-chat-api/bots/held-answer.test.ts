@@ -122,6 +122,21 @@ describe("links", () => {
     ).toBe("bank.example (<https://runbook.example/disk>)");
   });
 
+  it.each([
+    "**bank**.example",
+    "bank.**example**",
+    "bank~~.~~example",
+    "_bank_.example",
+    "bank\\_1.example",
+    "`bank`.example",
+    "https:**//bank**",
+  ])("shows it too where the words are formatted: %s", (words) => {
+    const to = "https://runbook.example/disk";
+    expect(leaks(`[${words}](<${to}>)`, known)).toBe(true);
+    expect(held(`[${words}](${to})`)).toContain(`(<${to}>)`);
+    expect(held(`[${words}](${to})`)).not.toContain(`](<${to}>)`);
+  });
+
   it("makes none of the chat's own: cards, messages, documents", () => {
     for (const to of [
       "?channel=c&message=m",
