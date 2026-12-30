@@ -192,7 +192,6 @@ export function ServerScreen({
   const drivePath = drivePathOf(window.location.pathname);
   usePushRenewal(api, serverId, address, pushDrive, drivePath);
   const { here: pushHere } = usePushHere(api, serverId, address);
-  useAppHere(pushHere === "on");
   const { toasts, toast } = useToasts();
   const [lastPageMs, setLastPageMs] = useState<number | null>(null);
 
@@ -270,6 +269,11 @@ export function ServerScreen({
   );
   const roomy = useRoomy();
   const chatHere = talk?.id ?? (waiting ? null : (channel?.id ?? null));
+  const offersInstall = useAppHere({
+    ...{ serverId, address, pushHere },
+    isDrawn: chatHere !== null,
+    inChannel: !talk && channel?.kind !== "VOICE",
+  });
   // Someone went elsewhere: it doesn't open by itself when they are back.
   if (room && room.chat !== chatHere) setRoom(null);
   const taskId = room?.chat === chatHere ? (room?.taskId ?? null) : null;
@@ -961,7 +965,7 @@ export function ServerScreen({
                   alone={state.members.length < 2}
                   settings={pushSettings}
                   onChange={changePushSettings}
-                  otherwise={<InstallAsk />}
+                  otherwise={offersInstall && <InstallAsk />}
                 />
               )
             }

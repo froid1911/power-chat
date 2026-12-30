@@ -68,45 +68,38 @@ const device = () => {
     getItem: (key: string) => kept.get(key) ?? null,
     setItem: (key: string, value: string) => void kept.set(key, value),
   };
-  let day = "Monday";
-  return {
-    visit: (on = day) => {
-      day = on;
-      return createInstallAsk(
-        () => storage,
-        () => day,
-      );
-    },
+  /** Opens the chat on that day; tells whether the bar shows. */
+  return (day: string, mayShow = true) => {
+    const ask = createInstallAsk(
+      () => storage,
+      () => day,
+    );
+    ask.drawn("chat", () => mayShow);
+    return { ...ask, shows: () => ask.showsIn("chat") };
   };
 };
 
-it("asks nobody on their first day, and then until they answered", () => {
-  const { visit } = device();
-  const first = visit();
-  expect(first.isDue()).toBe(false);
-  first.seen();
-  expect(first.isDue()).toBe(false);
-  expect(visit().isDue()).toBe(false);
-  const next = visit("Tuesday");
-  next.seen();
-  expect(next.isDue()).toBe(true);
-  next.answered();
-  expect(next.isDue()).toBe(false);
-  expect(visit("Friday").isDue()).toBe(false);
-});
-
 it("goes away by itself after three visits, and not during one", () => {
-  const { visit } = device();
-  visit().seen();
+  const visit = device();
+  expect(visit("Monday").shows()).toBe(false);
+  // A visit in which it couldn't show doesn't count.
+  expect(visit("Tuesday", false).shows()).toBe(false);
   for (const day of ["Tuesday", "Wednesday", "Thursday"]) {
     const ask = visit(day);
-    expect(ask.isDue()).toBe(true);
     // It starts over with each channel.
-    ask.shown();
-    ask.shown();
-    expect(ask.isDue()).toBe(true);
+    ask.drawn("chat", () => true);
+    expect(ask.shows()).toBe(true);
   }
-  expect(visit("Friday").isDue()).toBe(false);
+  expect(visit("Friday").shows()).toBe(false);
+});
+
+it("goes when it was answered, also in another tab", () => {
+  const visit = device();
+  visit("Monday");
+  const [one, other] = [visit("Tuesday"), visit("Tuesday")];
+  one.answered();
+  expect([one.shows(), other.shows()]).toEqual([false, false]);
+  expect(visit("Friday").shows()).toBe(false);
 });
 
 const page = new EventTarget();

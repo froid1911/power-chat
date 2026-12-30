@@ -21,42 +21,65 @@ const STORAGE_KEY = "power-chat:push-asked";
 /** Whoever left it on the screen in so many visits has answered as well. */
 const VISITS = 3;
 
-/** How often each was shown, by question and chat. */
-type Asked = { address: string; visits: Record<string, number> };
+/** What someone chose for a chat, as the server last said it. */
+type Heard = { level: string; chosen: boolean; mutedUntil: string | null };
+type Asked = {
+  address: string;
+  /** How often each was shown, by question and chat. */
+  visits: Record<string, number>;
+  /** By chat. Older versions leave it out. */
+  heard?: Record<string, Heard>;
+};
 
 /**
  * Remembers the answers of whoever is signed in here, and nobody else's. A
  * chat's `serverId` of null means every chat in this browser.
  */
 export function createPushAsk(storage: Pick<Storage, "getItem" | "setItem">) {
-  const visitsOf = (address: string): Asked["visits"] => {
+  const load = (address: string): Asked => {
     try {
       const asked = JSON.parse(
         storage.getItem(STORAGE_KEY) ?? "null",
       ) as Asked | null;
-      return asked?.address === address ? asked.visits : {};
+      if (asked?.address === address) return asked;
     } catch {
-      return {};
+      // Something else is in there.
     }
+    return { address, visits: {} };
   };
+  const visitsOf = (address: string) => load(address).visits;
   const keyOf = (question: Question, serverId: string | null) =>
     serverId === null ? question : `${question}|${serverId}`;
-  const note = (address: string, visits: Asked["visits"]) => {
+  const save = (asked: Asked) => {
     try {
-      storage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          address,
-          visits: { ...visitsOf(address), ...visits },
-        } satisfies Asked),
-      );
+      storage.setItem(STORAGE_KEY, JSON.stringify(asked));
     } catch {
       // The storage is full: then it is asked again another time.
     }
   };
+  const note = (address: string, visits: Asked["visits"]) => {
+    const asked = load(address);
+    save({ ...asked, visits: { ...asked.visits, ...visits } });
+  };
   /** The last choice of what to hear of, by wallet and chat. */
   const choices = new Map<string, object>();
   return {
+    /** Kept for the next page, which knows it then without asking. */
+    hear(address: string, serverId: string, now: Heard): void {
+      const { level, chosen, mutedUntil } = now;
+      const asked = load(address);
+      const heard = {
+        ...asked.heard,
+        [serverId]: { level, chosen, mutedUntil },
+      };
+      save({ ...asked, heard });
+    },
+    heard(address: string, serverId: string): Heard | null {
+      const last = load(address).heard?.[serverId];
+      if (!last) return null;
+      const isOver = new Date(last.mutedUntil ?? 0).getTime() <= Date.now();
+      return isOver ? { ...last, mutedUntil: null } : last;
+    },
     /** Someone chooses what to hear of. Tells whether that is still the last. */
     choosing(address: string, serverId: string): () => boolean {
       const key = `${address}|${serverId}`;

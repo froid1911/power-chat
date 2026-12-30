@@ -126,7 +126,7 @@ const titled = (): string =>
     .at(-1) || "this app";
 
 let read: AppManifest | null = null;
-/** At once: what shows by it mustn't drop in when the answer comes. */
+/** At once: nothing on the screen waits for the answer. */
 export const manifestNow = (): AppManifest =>
   read ?? { name: titled(), hasId: false };
 
@@ -188,13 +188,13 @@ const KEY = "power-chat:install";
 const VISITS = 3;
 type Asked = { day?: string; visits?: number; answered?: boolean };
 
-/** Whether the bar in the chat is due on this device. */
+/** Whether the bar shows in the chat, on this device. */
 export function createInstallAsk(
   storage: () => Pick<Storage, "getItem" | "setItem">,
   today: () => string,
 ) {
-  /** It counts once, until the page is left. */
-  let shown = false;
+  /** The chat it shows in, or null: decided once, until the page is left. */
+  let place: string | null | undefined;
   const asked = (): Asked => {
     try {
       return (JSON.parse(storage().getItem(KEY) ?? "null") ?? {}) as Asked;
@@ -204,21 +204,24 @@ export function createInstallAsk(
   };
   const note = (more: Asked) => keep(storage, KEY, { ...asked(), ...more });
   return {
-    /** Somebody opened the chat here. */
-    seen(): void {
-      if (!asked().day) note({ day: today() });
-    },
-    isDue(): boolean {
+    /**
+     * A chat is drawn. Only the first one in a page decides: later the bar
+     * would push down what somebody reads.
+     */
+    drawn(chat: string, mayShow: () => boolean): void {
+      if (place !== undefined) return;
       const { day, visits = 0, answered } = asked();
-      if (answered || !day || day === today()) return false;
-      return shown || visits < VISITS;
+      const isBack = !!day && day !== today();
+      const shows = isBack && !answered && visits < VISITS && mayShow();
+      place = shows ? chat : null;
+      if (!day) note({ day: today() });
+      if (shows) note({ visits: visits + 1 });
     },
-    shown(): void {
-      if (shown) return;
-      shown = true;
-      note({ visits: (asked().visits ?? 0) + 1 });
+    showsIn: (chat: string): boolean => place === chat && !asked().answered,
+    answered(): void {
+      place = null;
+      note({ answered: true });
     },
-    answered: () => void note({ answered: true }),
   };
 }
 

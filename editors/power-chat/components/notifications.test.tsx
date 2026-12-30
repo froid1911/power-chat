@@ -127,39 +127,27 @@ beforeEach(() => {
 });
 
 describe("the bar that asks", () => {
-  it("leaves its place to another only where it has nothing to ask", async () => {
-    const me = setUp();
-    const { bar, button, now, end } = me.ask();
-    const other = () => now().some(({ props }) => props.id === "other");
+  it("shares its place with no other bar, also once it is closed", async () => {
+    const { bar, button, find, change } = setUp().ask({ settings: null });
+    const other = () => !!find(({ props }) => props.id === "other");
+    // What shows from the start stays while the server is asked.
+    expect([!!bar(), other()]).toEqual([false, true]);
+    change({ settings: start });
     expect([!!bar(), other()]).toEqual([true, false]);
     button("All messages").onClick();
     await settled();
     (bar()!.onClose as () => void)();
-    // Not in the same visit either.
     expect([!!bar(), other()]).toEqual([false, false]);
-    end();
-    // Whoever answered another time has nothing left to be asked.
-    const again = setUp();
-    pushAsk.answered(ME, `s${chats}`, "turn-on");
-    for (const alone of [true, false]) {
-      const { bar, find } = again.ask({ alone });
-      expect(bar()).toBeUndefined();
-      expect(find(({ props }) => props.id === "other")).toBeDefined();
-    }
   });
 
-  it("asks first, also of somebody who is alone in the chat so far", () => {
-    const { bar, find, change } = setUp().ask({ alone: true });
-    const other = () => find(({ props }) => props.id === "other");
-    expect([bar(), other()]).toEqual([undefined, undefined]);
-    change({ alone: false });
-    expect([!!bar(), other()]).toEqual([true, undefined]);
-  });
-
-  it("shows no other while it doesn't know yet whether to ask", () => {
-    const { bar, find } = setUp().ask({ settings: null });
-    expect(bar()).toBeUndefined();
-    expect(find(({ props }) => props.id === "other")).toBeUndefined();
+  it("keeps what the server says for the next time", async () => {
+    const me = setUp();
+    me.ask({ settings: null });
+    await settled();
+    const { level, chosen, mutedUntil } = start;
+    const said = { level, chosen, mutedUntil };
+    expect(pushAsk.heard(ME, `s${chats}`)).toEqual(said);
+    expect(pushAsk.heard("0xother", `s${chats}`)).toBeNull();
   });
 
   it("says that they are on only as long as they are", async () => {

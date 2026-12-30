@@ -98,7 +98,7 @@ export function NotificationAsk({
   /** What they chose; null until it was asked for. */
   settings: PushSettings | null;
   onChange: (settings: PushSettings) => void;
-  /** What may show instead, in a visit in which there is nothing to ask. */
+  /** What shows instead, in a visit in which nothing was asked yet. */
   otherwise?: ReactNode;
 }) {
   const { here } = usePushHere(api, serverId, address);
@@ -118,8 +118,12 @@ export function NotificationAsk({
     | null
   >(null);
 
-  const about = { support: pushSupport(), here, settings };
-  const question = questionFor({ ...about, alone });
+  const question = questionFor({
+    support: pushSupport(),
+    here,
+    settings,
+    alone,
+  });
   // One question in a visit, if it isn't answered yet.
   const isNew =
     question !== null &&
@@ -138,6 +142,9 @@ export function NotificationAsk({
     };
   }, [api, serverId, isNew, settings, onChange]);
   useEffect(() => {
+    if (settings) pushAsk.hear(address, serverId, settings);
+  }, [address, serverId, settings]);
+  useEffect(() => {
     if (!visit.asked) return;
     if (!visits.has(key)) pushAsk.shown(address, serverId, visit.asked);
     visits.set(key, visit);
@@ -149,13 +156,8 @@ export function NotificationAsk({
     pushAsk.forget(address, serverId, "blocked");
   }, [address, serverId, here]);
 
-  if (!asked && !isNew) {
-    // Once somebody joins, this one asks first.
-    const next = alone && questionFor({ ...about, alone: false });
-    const waits = next && !pushAsk.isAnswered(address, serverId, next);
-    return waits ? null : otherwise;
-  }
-  if (!settings || !asked || closed) return null;
+  if (!asked) return otherwise;
+  if (!settings || closed) return null;
   // Settled elsewhere meanwhile, such as in the bell's dialog.
   if (settings.level === "NOTHING" || settings.mutedUntil) return null;
   if (done && here !== "on") return null;

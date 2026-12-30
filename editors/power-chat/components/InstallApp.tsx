@@ -14,34 +14,35 @@ import {
 } from "../lib/install.js";
 import { installOffer } from "../lib/install-offer.js";
 import { useKeepsFocus } from "../lib/keep-focus.js";
+import type { PushHere } from "../lib/push.js";
+import { questionFor } from "../lib/push-ask.js";
+import { pushAsk, pushSupport } from "../lib/push-browser.js";
 import { DownloadIcon } from "./icons.js";
 import { Bar, OUTLINED } from "./NotificationAsk.js";
 import { pushEnvNow, PushSteps } from "./PushProblem.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 
 /** How this page can be installed here; null where it can't, or is the app. */
-function useInstall(startsOpen = false) {
-  const { subscribe, get, isInstalled } = installOffer;
-  const offer = useSyncExternalStore(subscribe, get, get);
-  const installed = useSyncExternalStore(subscribe, isInstalled, isInstalled);
-  const [, setManifest] = useState<unknown>(null);
-  const [open, setOpen] = useState(startsOpen);
+function wayHere() {
   const env = hasManifest() ? pushEnvNow() : null;
-  const steps = env && installSteps(env, navigator.userAgent);
-  const can = !!env && !env.installed && (installed || !!offer || !!steps);
-  useEffect(() => {
-    if (!can) return;
-    let alive = true;
-    void readManifest().then((read) => alive && setManifest(read));
-    return () => {
-      alive = false;
-    };
-  }, [can]);
-  if (!can) return null;
+  if (!env || env.installed) return null;
+  const steps = installSteps(env, navigator.userAgent);
+  const offer = installOffer.get();
+  if (!offer && !steps && !installOffer.isInstalled()) return null;
   const manifest = manifestNow();
-  const asks = canAskBrowser(offer, manifest);
+  return { env, steps, offer, manifest, asks: canAskBrowser(offer, manifest) };
+}
+
+function useInstall(startsOpen = false) {
+  // As it was when this came on the screen: what is heard later moves nothing.
+  const [way] = useState(wayHere);
+  const { subscribe, isInstalled } = installOffer;
+  const installed = useSyncExternalStore(subscribe, isInstalled, isInstalled);
+  const [open, setOpen] = useState(startsOpen);
+  if (!way) return null;
+  const { asks, manifest, steps } = way;
   return {
-    ...{ installed, env, offered: !!offer },
+    installed,
     name: manifest.name,
     steps: open ? steps : null,
     button: {
@@ -62,13 +63,22 @@ function useInstall(startsOpen = false) {
   };
 }
 
+/** The dialog's next button after this. */
+const nextButton = (field: HTMLElement): HTMLElement | null =>
+  [
+    ...(field
+      .closest("[role=dialog]")
+      ?.querySelectorAll<HTMLElement>("button:enabled") ?? []),
+  ].find(
+    (each) =>
+      field.compareDocumentPosition(each) === Node.DOCUMENT_POSITION_FOLLOWING,
+  ) ?? null;
+
 /** Among what one sets for this device. */
 export function InstallField() {
   const install = useInstall();
   const field = useRef<HTMLDivElement>(null);
-  const focus = useKeepsFocus(field, (within) =>
-    within.querySelector("p[role=status]"),
-  );
+  const focus = useKeepsFocus(field, nextButton);
   if (!install) return null;
   const { installed, name, steps, button, press } = install;
   return (
@@ -78,8 +88,7 @@ export function InstallField() {
           <p className="text-[15px]">Install app</p>
           <p
             role="status"
-            tabIndex={-1}
-            className="outline-none! text-[13px] leading-[1.4] text-[var(--pc-text-2)]"
+            className="text-[13px] leading-[1.4] text-[var(--pc-text-2)]"
           >
             {installed
               ? `${name} is installed. Open it from its icon.`
@@ -102,26 +111,15 @@ export function InstallField() {
 /** Kept until the page is left: the column starts over with each channel. */
 let stepsOpen = false;
 
-/** Once on a phone, for somebody who came back; see `createInstallAsk`. */
+/** On a phone, for somebody who came back: `useAppHere` says whether. */
 export function InstallAsk() {
   const install = useInstall(stepsOpen);
   const [closed, setClosed] = useState(false);
-  const shows =
-    !!install &&
-    !closed &&
-    !install.installed &&
-    isPhone(navigator.userAgent) &&
-    // Where a browser that offers it doesn't, it may be installed already.
-    (install.offered || !!install.steps || neverOffers(install.env)) &&
-    installAsk.isDue();
-  useEffect(() => {
-    if (shows) installAsk.shown();
-  }, [shows]);
   const opened = !!install?.steps;
   useEffect(() => {
     stepsOpen = opened;
   }, [opened]);
-  if (!shows) return null;
+  if (!install || install.installed || closed) return null;
   const { name, steps, button, press } = install;
   const close = () => {
     installAsk.answered();
@@ -145,13 +143,38 @@ export function InstallAsk() {
   );
 }
 
-/** What the open chat does for the app on this device, unseen. */
-export function useAppHere(notified: boolean): void {
+/**
+ * What the open chat does for the app on this device. Tells whether the bar
+ * shows, by what the browser knows as the first chat in this page is drawn.
+ */
+export function useAppHere(about: {
+  serverId: string;
+  /** The signed-in wallet; a guest has none. */
+  address: string | null;
+  pushHere: PushHere;
+  /** Not while it waits for last time's conversation. */
+  isDrawn: boolean;
+  /** Only a channel has a place for the bar. */
+  inChannel: boolean;
+}): boolean {
+  const { serverId, address, pushHere, isDrawn, inChannel } = about;
+  const chat = `${serverId}|${address}`;
+  if (isDrawn)
+    installAsk.drawn(
+      chat,
+      () =>
+        !!address &&
+        inChannel &&
+        isOffered() &&
+        !asksOfPush(address, serverId, pushHere),
+    );
+  const notified = pushHere === "on";
   useEffect(() => {
     const env = pushEnvNow();
-    installAsk.seen();
     // On Android the browser shares its storage with the app.
     if (env.installed) installAsk.answered();
+    // For the name, before somebody opens their profile.
+    else void readManifest();
     if (env.installed || notified) void keepData(env);
   }, [notified]);
   // Also when it was installed from the browser's own menu.
@@ -162,4 +185,23 @@ export function useAppHere(notified: boolean): void {
       }),
     [],
   );
+  return installAsk.showsIn(chat);
 }
+
+const isOffered = (): boolean => {
+  const way = isPhone(navigator.userAgent) ? wayHere() : null;
+  // Where a browser that offers it doesn't, it may be installed already.
+  return !!way && (!!way.offer || neverOffers(way.env));
+};
+
+/** Whether the question about notifications is still open: it goes first. */
+const asksOfPush = (
+  address: string,
+  serverId: string,
+  here: PushHere,
+): boolean => {
+  const settings = pushAsk.heard(address, serverId);
+  const about = { support: pushSupport(), here, settings, alone: false };
+  const question = questionFor(about);
+  return !!question && !pushAsk.isAnswered(address, serverId, question);
+};
