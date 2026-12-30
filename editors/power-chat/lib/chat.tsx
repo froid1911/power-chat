@@ -884,6 +884,7 @@ export function useChannel(
           hasNewer: page.hasNewer,
           total: page.totalInChannel,
           tookMs: page.tookMs,
+          catchingUp: page.catchingUp ?? false,
           highlightId: lights ? messageId : null,
         });
         return null;

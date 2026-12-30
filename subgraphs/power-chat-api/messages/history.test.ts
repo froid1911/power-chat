@@ -322,7 +322,8 @@ it("looks for words in their index, built after the messages came", async () => 
   expect(JSON.stringify(rows)).toContain("messages_words");
 });
 
-it("gives a message that is stored, before the index has it", async () => {
+/** A channel with two messages listed, and two that are only stored yet. */
+async function setUpBehind() {
   const { store, post } = await setUp();
   await post("s1", "general", 1, 2);
   const said = (id: string, more: Partial<MessageDto> = {}) =>
@@ -337,18 +338,20 @@ it("gives a message that is stored, before the index has it", async () => {
     // Another chat may have a channel of the same id.
     said("theirs", { serverId: "s2" }),
   ];
+  const assertCanReadChannel = vi.fn(() => Promise.resolve());
+  const inChannel = vi.fn(() => Promise.resolve(false));
   const history = new History({
     tables: {
       index: () => store,
       catchingUp: {
-        inChannel: () => Promise.resolve(false),
+        inChannel,
         unlisted: () => Promise.resolve(fresh),
       },
     },
     callers: { actor: () => "0xme" },
     access: {
       assertCanUseServer: () => Promise.resolve(),
-      assertCanReadChannel: () => Promise.resolve(),
+      assertCanReadChannel,
     },
     finding: {
       channelTotal: () => Promise.resolve(2),
@@ -363,6 +366,11 @@ it("gives a message that is stored, before the index has it", async () => {
         ),
     },
   } as unknown as HistoryDeps);
+  return { history, post, assertCanReadChannel, inChannel };
+}
+
+it("gives a message that is stored, before the index has it", async () => {
+  const { history } = await setUpBehind();
   const page = async (args: { before?: string; after?: string } = {}) => {
     const given = { serverId: "s1", channelId: "general", ...args };
     const { messages, totalInChannel } = await history.page(request, given);
@@ -377,4 +385,42 @@ it("gives a message that is stored, before the index has it", async () => {
   expect((await page({ before: "00000002|general2" })).ids).toEqual([
     "general1",
   ]);
+});
+
+it("gives it also where a link leads to it, or to one before it", async () => {
+  const { history, post, inChannel } = await setUpBehind();
+  const around = async (messageId: string, limit?: number) => {
+    const given = { serverId: "s1", messageId, limit };
+    const { messages, ...page } = await history.around(request, given);
+    return { ids: messages.map(({ id }) => id), ...page };
+  };
+  const all = ["general1", "general2", "new1", "new2"];
+  for (const id of ["general1", "new1", "new2"])
+    expect(await around(id), id).toMatchObject({
+      ...{ ids: all, hasNewer: false, totalInChannel: 4, catchingUp: false },
+    });
+  inChannel.mockResolvedValue(true);
+  expect((await around("general2")).catchingUp).toBe(true);
+  // Further up, what comes last isn't next.
+  await post("s1", "general", 5, 7);
+  expect(await around("general2", 1)).toMatchObject({
+    ...{ ids: ["general1", "general2", "general5"], hasNewer: true },
+    catchingUp: false,
+  });
+  expect((await around("new2", 1)).ids).toEqual([
+    "general2",
+    "new2",
+    "general5",
+  ]);
+});
+
+it("gives what is only stored to nobody who may not read it", async () => {
+  const { history, assertCanReadChannel } = await setUpBehind();
+  await expect(
+    history.around(request, { serverId: "s1", messageId: "theirs" }),
+  ).rejects.toMatchObject({ extensions: { code: "MESSAGE_NOT_FOUND" } });
+  assertCanReadChannel.mockRejectedValue(new Error("not for you"));
+  await expect(
+    history.around(request, { serverId: "s1", messageId: "new1" }),
+  ).rejects.toThrow("not for you");
 });

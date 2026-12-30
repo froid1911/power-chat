@@ -200,14 +200,22 @@ export class History {
       "ANY",
     );
     const start = performance.now();
+    const unlisted = await this.deps.tables.catchingUp.unlisted();
     const half = Math.min(Math.max(args.limit ?? 25, 1), 100);
-    const target = await this.deps.tables
+    const row = await this.deps.tables
       .index()
       .selectFrom("messages")
       .selectAll()
       .where("message_id", "=", args.messageId)
       .executeTakeFirst();
-    if (!target || target.server_id !== args.serverId) {
+    const target = row
+      ? {
+          serverId: row.server_id,
+          channelId: row.channel_id,
+          createdAt: row.created_at,
+        }
+      : unlisted.find((m) => m.id === args.messageId);
+    if (!target || target.serverId !== args.serverId) {
       throw new GraphQLError("No message of this server has this id.", {
         extensions: { code: "MESSAGE_NOT_FOUND" },
       });
@@ -215,17 +223,18 @@ export class History {
     await this.deps.access.assertCanReadChannel(
       request.clients.read,
       args.serverId,
-      target.channel_id,
+      target.channelId,
       this.deps.callers.actor(request, args.viewerId ?? ""),
     );
-    const tuple = [target.created_at, target.message_id] as const;
+    const { channelId } = target;
+    const tuple = [target.createdAt, args.messageId] as const;
     const [older, newer] = await Promise.all([
       this.deps.tables
         .index()
         .selectFrom("messages")
         .selectAll()
         .where("server_id", "=", args.serverId)
-        .where("channel_id", "=", target.channel_id)
+        .where("channel_id", "=", channelId)
         .where((eb) =>
           eb(eb.refTuple("created_at", "message_id"), "<", eb.tuple(...tuple)),
         )
@@ -238,7 +247,7 @@ export class History {
         .selectFrom("messages")
         .selectAll()
         .where("server_id", "=", args.serverId)
-        .where("channel_id", "=", target.channel_id)
+        .where("channel_id", "=", channelId)
         .where((eb) =>
           eb(eb.refTuple("created_at", "message_id"), ">", eb.tuple(...tuple)),
         )
@@ -249,21 +258,31 @@ export class History {
     ]);
     const rows = [
       ...older.slice(0, half).reverse(),
-      target,
+      ...(row ? [row] : []),
       ...newer.slice(0, half),
     ];
-    const [messages, totalInChannel] = await Promise.all([
+    const hasNewer = newer.length > half;
+    const [listed, totalInChannel, catchingUp] = await Promise.all([
       this.deps.finding.toDtos(rows),
-      this.deps.finding.channelTotal(args.serverId, target.channel_id),
+      this.deps.finding.channelTotal(args.serverId, channelId),
+      hasNewer ? false : this.deps.tables.catchingUp.inChannel(channelId),
     ]);
+    const stored = unlisted.filter(
+      (m) => m.serverId === args.serverId && m.channelId === channelId,
+    );
+    const added = hasNewer ? [] : await this.afterListed(stored, listed, null);
+    // The one asked for is there in any case, also before newer ones.
+    if (!row && !added.some((m) => m.id === args.messageId)) {
+      added.push(...(await this.deps.finding.findMessages([args.messageId])));
+    }
     return {
-      messages,
+      messages: added.length ? [...listed, ...added].sort(byTime) : listed,
       hasMore: older.length > half,
-      hasNewer: newer.length > half,
+      hasNewer,
       cursor: rows[0] ? encodeCursor(rows[0]) : null,
-      totalInChannel,
+      totalInChannel: totalInChannel + added.length,
       tookMs: ms(start),
-      catchingUp: null,
+      catchingUp,
     };
   }
 

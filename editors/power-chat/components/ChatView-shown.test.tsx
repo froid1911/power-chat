@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChatEvent, ChatMessage, MessagePage } from "../lib/api.js";
 import type { Channel, ServerState } from "../lib/server.js";
-import { draw } from "../lib/test-draw.js";
+import { draw, nameOf } from "../lib/test-draw.js";
 
 const now = vi.hoisted(() => ({ chat: {} as object }));
 vi.mock("react", async (real) => {
@@ -108,7 +108,8 @@ function open(jumpRequest: string | null = null) {
   };
   const view = draw(ChatView, props, node);
   const shown = () => onShown.mock.lastCall?.[0] as object | null;
-  return { shown, notify, leave: view.end };
+  const parts = () => view.now().map(nameOf);
+  return { shown, notify, parts, leave: view.end };
 }
 
 beforeEach(async () => {
@@ -167,4 +168,14 @@ it("is brought up to date though the message of a link is gone", async () => {
   await vi.advanceTimersByTimeAsync(10_000);
   expect(notify).toHaveBeenCalledWith("That message isn't here any more.");
   expect(shown()).toMatchObject({ upTo: at(2), atEnd: true });
+});
+
+it("says also after a link that newer messages can't be listed yet", async () => {
+  around.mockResolvedValue({ ...page(1), catchingUp: true });
+  const { parts } = open("m1");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(parts()).toContain("CatchingUpNote");
+  messages.mockResolvedValue({ ...page(1, 2), catchingUp: false });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(parts()).not.toContain("CatchingUpNote");
 });
