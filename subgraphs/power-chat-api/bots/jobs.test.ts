@@ -4,6 +4,7 @@ import { ChatServer } from "../../../document-models/chat-server/index.js";
 import { Bots } from "./index.js";
 import type { JobInput, JobsBy } from "./jobs.js";
 import { jobById } from "./jobs-store.js";
+import { NotStored } from "../write-requests.js";
 import { type Asked, said, standIn } from "./stand-in.js";
 
 const { actions } = ChatServer;
@@ -1006,7 +1007,7 @@ describe("a job that a bot proposes", () => {
       saidWhen: ["at five"],
     });
     all.world.think = atFive;
-    all.deps.post = () => Promise.reject(new Error("not ready"));
+    all.deps.post = () => Promise.reject(new NotStored("not ready"));
     await all.ask("general-id", "cleo", "@Fred no, at five");
     expect(all.posts).toHaveLength(1);
     expect(await all.list()).toMatchObject([{ id, state: "PROPOSED" }]);
@@ -1018,6 +1019,29 @@ describe("a job that a bot proposes", () => {
     expect(all.posts).toHaveLength(2);
     expect(await all.list()).toMatchObject([
       { state: "PROPOSED", when: { time: "17:00" } },
+    ]);
+  });
+
+  it("stays when its answer is slow, and may still arrive", async () => {
+    const all = await setUp();
+    await proposed(all);
+    const { post } = all.deps;
+    let arrive = () => Promise.resolve();
+    all.deps.post = (message) => {
+      arrive = () => post(message);
+      return Promise.reject(new Error("Operation aborted"));
+    };
+    all.world.think = proposes({
+      ...FRIDAYS,
+      when: { ...FRIDAYS.when, time: "17:00" },
+      saidWhen: ["at five"],
+    });
+    await all.ask("general-id", "cleo", "@Fred no, at five");
+    expect(all.posts).toHaveLength(1);
+    await arrive();
+    const [, id] = /\?job=([\w-]+)/.exec(all.posts[1].content) ?? [];
+    expect(await all.list()).toMatchObject([
+      { id, state: "PROPOSED", when: { time: "17:00" } },
     ]);
   });
 

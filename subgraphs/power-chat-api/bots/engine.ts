@@ -20,6 +20,7 @@ import type { Computers } from "../computers/index.js";
 import { can, type ServerState, visibleChannelIds } from "../permissions.js";
 import { Pace } from "../voice.js";
 import { isWebhookAuthor } from "../webhook-author.js";
+import { surelyFailed } from "../write-requests.js";
 import { AppDoor } from "./apps.js";
 import {
   BOT_HELD,
@@ -245,6 +246,9 @@ const SAYS_ITS_STEP = new Set([
   "note",
 ]);
 const MOST_UNSAID = 3;
+
+/** Its message couldn't be posted in time, but may still arrive. */
+class InDoubt extends Error {}
 
 /** Why it takes no question right now. */
 type Refused = { reason: string; notice: Notice };
@@ -2020,9 +2024,12 @@ export class Engine {
       }
       said = await this.say(job, { content: written.content, files }, true);
     } catch (error) {
-      // It may have arrived all the same, and then its cards are needed.
-      const posted = await this.deps.find([answerIdOf(job.row.id)]);
-      if (posted.length === 0) await unsay();
+      // It may have arrived all the same, or still will, and then its cards
+      // are needed.
+      if (!(error instanceof InDoubt)) {
+        const posted = await this.deps.find([answerIdOf(job.row.id)]);
+        if (posted.length === 0) await unsay();
+      }
       throw error;
     }
     // Only what everybody can see a card of may happen.
@@ -2161,7 +2168,11 @@ export class Engine {
     if (job.end && job.end.why !== "TIMEOUT") {
       return { result: "STOPPED", reason: job.end.reason };
     }
-    await this.deps.post(message);
+    try {
+      await this.deps.post(message);
+    } catch (error) {
+      throw surelyFailed(error) ? error : new InDoubt(reasonOf(error));
+    }
     return { result: "ANSWERED", reason: null, messageId: id };
   }
 

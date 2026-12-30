@@ -1,6 +1,7 @@
 /** What bots change in other apps, by an offer that is made up. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
+import { NotStored } from "../write-requests.js";
 import type { AskResult } from "../bot-ai/types.js";
 import {
   type AssistantChange,
@@ -1235,13 +1236,30 @@ describe("once and no more", () => {
   it("leaves no card behind when posting breaks", async () => {
     const w = await setUp({ add_note: "DIRECT" });
     w.calls(["add_note", { title: "Oak", text: "An oak." }]);
-    w.world.beforePost = () => Promise.reject(new Error("not ready"));
+    w.world.beforePost = () => Promise.reject(new NotStored("not ready"));
     await w.ask("general-id", "cleo", "@Fred add the note Oak, An oak");
     expect(w.told[0]).toMatch(/right after you have answered/);
     expect(w.ran).toEqual([]);
     expect(await w.db.selectFrom("bot_changes").selectAll().execute()).toEqual(
       [],
     );
+  });
+
+  it("keeps the card of an answer that is slow, and may still arrive", async () => {
+    const w = await setUp();
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    const { post } = w.deps;
+    let arrive = () => Promise.resolve();
+    w.deps.post = (message) => {
+      arrive = () => post(message);
+      return Promise.reject(new Error("Operation aborted"));
+    };
+    await w.ask("general-id", "cleo", "@Fred add the note Oak, An oak");
+    expect(w.idsIn()).toEqual([]);
+    await arrive();
+    const [id] = w.idsIn();
+    expect(await w.see(id)).toMatchObject({ state: "PROPOSED" });
+    expect(await w.decide(id)).toMatchObject({ state: "DONE" });
   });
 });
 

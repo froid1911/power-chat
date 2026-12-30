@@ -40,6 +40,7 @@ import { formerNames } from "../profile-store.js";
 import { clamavConfig } from "../scan.js";
 import type { Whereabouts } from "../spoken/whereabouts.js";
 import type { Talks } from "../talks/talks.js";
+import { NotStored } from "../write-requests.js";
 import type { HookHost } from "./hook-host.js";
 import type { OtherApps } from "./other-apps.js";
 import type { ServerActs } from "./server-acts.js";
@@ -229,7 +230,7 @@ export class BotHost {
       },
       post: async ({ replyTo, files, isQuiet = false, ...message }) => {
         const clients = this.deps.ownWriter.unasked();
-        if (!clients) throw new Error("the archive drive isn't ready");
+        if (!clients) throw new NotStored("the archive drive isn't ready");
         // Before a restart it had arrived already.
         if (await this.deps.finding.findMessage(message.id)) return;
         const { state, conversation } = await this.deps.servers.loadServer(

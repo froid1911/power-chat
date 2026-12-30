@@ -47,7 +47,7 @@ export class NotStored extends Error {}
  * which isn't the one that a package brings. Anything else is an error on the
  * way, and says nothing.
  */
-const surelyFailed = (error: unknown) =>
+export const surelyFailed = (error: unknown) =>
   error instanceof NotStored ||
   (error instanceof Error && error.name === "GraphQLError");
 
