@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "d3931731cbddb71ab157537665c0a381e0e2dbaa3b7db53568d95d39a90c20e5";
+  "d3b78681363a80e55cb0ad38e1131076276ced9514a26762c84263f837ede404";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -2327,7 +2327,7 @@ function alone({ folder }, lost = () => {
   }
   process.on("exit", release);
 }
-async function link(tools, typed) {
+async function link(tools, typed, lost) {
   const { store, terminal, atEnd } = tools;
   const address = powerChatAddress(typed[0] || "");
   const code = (typed[1] || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -2340,7 +2340,7 @@ async function link(tools, typed) {
     say("The code has 8 letters and numbers, like K7QF-29XM.");
     throw new End;
   }
-  alone(tools);
+  alone(tools, lost);
   const before = store.kept.link;
   if (before && !before.gone) {
     say(\`This computer is linked to \${named(before)}.\`);
@@ -2590,7 +2590,7 @@ async function main() {
         await run(tools, false);
         break;
       case "link":
-        await link(tools, rest);
+        await link(tools, rest, lost);
         break;
       case "ai":
         linkOf(store);

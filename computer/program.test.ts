@@ -390,6 +390,13 @@ it("leaves nothing waiting for a yes when linking went wrong", async () => {
   expect(all.chat.isGone()).toBe(true);
 });
 
+it("ends when another copy took over, also in the window of the link", async () => {
+  const program = await linked(await world(), "local");
+  writeFileSync(join(kept().at, "running"), "1 another");
+  expect(await program.ended).toBe(1);
+  expect(program.printed()).toContain("It was started in another window");
+});
+
 it("goes by what was typed before its input ended", async () => {
   const all = await world();
   const program = all.run("link", all.chat.base, CODE);

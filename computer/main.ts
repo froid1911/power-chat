@@ -76,7 +76,11 @@ function alone({ folder }: Tools, lost: () => void = () => undefined): void {
   process.on("exit", release);
 }
 
-async function link(tools: Tools, typed: string[]): Promise<void> {
+async function link(
+  tools: Tools,
+  typed: string[],
+  lost: () => void,
+): Promise<void> {
   const { store, terminal, atEnd } = tools;
   const address = powerChatAddress(typed[0] || "");
   const code = (typed[1] || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -89,7 +93,7 @@ async function link(tools: Tools, typed: string[]): Promise<void> {
     say("The code has 8 letters and numbers, like K7QF-29XM.");
     throw new End();
   }
-  alone(tools);
+  alone(tools, lost);
   const before = store.kept.link;
   if (before && !before.gone) {
     say(`This computer is linked to ${named(before)}.`);
@@ -375,7 +379,7 @@ async function main(): Promise<number> {
         await run(tools, false);
         break;
       case "link":
-        await link(tools, rest);
+        await link(tools, rest, lost);
         break;
       case "ai":
         linkOf(store);
