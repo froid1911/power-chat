@@ -443,18 +443,23 @@ export function outlineOf(
       );
     }
     case "star4":
-      return closed(star(w, h, 4, 0.35));
     case "star5":
-      return closed(star(w, h, 5, 0.382));
     case "star6":
-      return closed(star(w, h, 6, 0.577));
     case "star8":
     case "star10":
     case "star12":
     case "star16":
     case "star24":
-    case "star32":
-      return closed(star(w, h, Number(name.slice(4)), 0.75));
+    case "star32": {
+      const usual: Partial<Record<string, number>> = {
+        star4: 0.125,
+        star5: 0.19098,
+        star6: 0.28868,
+        star10: 0.42533,
+      };
+      const depth = 2 * by("adj", usual[name] ?? 0.375, 0.5);
+      return closed(star(w, h, Number(name.slice(4)), depth));
+    }
     case "gear6":
       return closed(star(w, h, 6, 0.75));
     case "gear9":

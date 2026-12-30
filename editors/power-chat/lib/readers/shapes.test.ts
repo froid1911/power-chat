@@ -55,6 +55,26 @@ describe("outlines", () => {
       "M25 0L200 0L175 100L0 100Z",
     );
   });
+
+  it("make stars as thin or fat as their handle says", () => {
+    /** How far in the first notch is, as a share of the way to a tip. */
+    const depth = (name: string, adj?: number) => {
+      const [x, y] = outlineOf(name, 200, 200, { adj })
+        .path.split("L")[1]
+        .split(" ")
+        .map(Number);
+      return Math.round(Math.hypot(x - 100, y - 100)) / 100;
+    };
+    expect(
+      ["star4", "star5", "star6", "star8", "star10", "star32"].map((name) =>
+        depth(name),
+      ),
+    ).toEqual([0.25, 0.38, 0.58, 0.75, 0.85, 0.75]);
+    expect([10_000, 40_000, 9e9, -1].map((adj) => depth("star5", adj))).toEqual(
+      [0.2, 0.8, 1, 0],
+    );
+    expect(depth("star24", 20_000)).toBe(0.4);
+  });
 });
 
 describe("drawn shapes", () => {
