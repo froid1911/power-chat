@@ -116,7 +116,10 @@ export const listenersWaiting = (
     .orderBy("since", "asc")
     .execute();
 
-/** What waits for a listener since then or later, the oldest first. */
+/**
+ * What waits for a listener since then or later, the oldest first. Where there
+ * is more than `most`, those whose message is known to be stored are among it.
+ */
 export const waitingFor = (
   db: Db,
   listener: string,
@@ -124,14 +127,22 @@ export const waitingFor = (
   most: number,
 ): Promise<EventRow[]> =>
   db
-    .selectFrom("events")
+    .selectFrom((eb) =>
+      eb
+        .selectFrom("events")
+        .selectAll()
+        .where("batch_id", "is", null)
+        .where("listener", "=", listener)
+        .where("at", ">=", from)
+        .orderBy("stored", "desc")
+        .orderBy("at", "asc")
+        .orderBy("id", "asc")
+        .limit(most)
+        .as("some"),
+    )
     .selectAll()
-    .where("batch_id", "is", null)
-    .where("listener", "=", listener)
-    .where("at", ">=", from)
     .orderBy("at", "asc")
     .orderBy("id", "asc")
-    .limit(most)
     .execute();
 
 /**

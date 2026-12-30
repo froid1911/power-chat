@@ -259,6 +259,16 @@ describe("an event", () => {
     expect(said()).toEqual([["m1"]]);
   });
 
+  it("isn't kept from its turn by more of those than are looked at", async () => {
+    const { coming, comeIn, later, said, world } = await setUp();
+    for (let i = 0; i < 60; i++) await coming(`never-${i}`);
+    world.now += 1000;
+    await comeIn();
+    await comeIn();
+    await later(GATHER_MS);
+    expect(said()).toEqual([["m1", "m2"]]);
+  });
+
   it("is let go of where whoever listens stands still", async () => {
     const { comeIn, later, said, world, rows } = await setUp();
     world.takes = () => ({ now: "NEVER" });
