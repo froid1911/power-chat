@@ -95,6 +95,20 @@ describe("words", () => {
     expect(decodeEntities("&lt;b&gt; &nope; &#0; &#55296;")).toBe(
       "<b> &nope;  ",
     );
+    expect(
+      decodeEntities(
+        "M&uuml;nchen &Uuml;ber Stra&szlig;e &frac12; &NBSP;&AMP;",
+      ),
+    ).toBe("München Über Straße ½  &");
+    expect(
+      decodeEntities(
+        "&Eacute;t&eacute; &ccedil;a &iquest;Ni&ntilde;o? &OElig;",
+      ),
+    ).toBe("Été ça ¿Niño? Œ");
+    // No letter has that accent.
+    expect(decodeEntities("&qacute; &constructor;")).toBe(
+      "&qacute; &constructor;",
+    );
   });
 
   it("are read in the alphabet the page is written in", () => {

@@ -39,14 +39,45 @@ const NAMED = new Map(
     reg: "®",
     trade: "™",
     euro: "€",
+    ...{ pound: "£", yen: "¥", cent: "¢", sect: "§", para: "¶", deg: "°" },
+    ...{ bdquo: "„", sbquo: "‚", lsaquo: "‹", rsaquo: "›" },
+    ...{ iexcl: "¡", iquest: "¿", ordf: "ª", ordm: "º", shy: "\u00ad" },
+    ...{ szlig: "ß", aelig: "æ", AElig: "Æ", oelig: "œ", OElig: "Œ" },
+    ...{ oslash: "ø", Oslash: "Ø", eth: "ð", ETH: "Ð", thorn: "þ", THORN: "Þ" },
+    ...{ lstrok: "ł", Lstrok: "Ł", inodot: "ı", zdot: "ż", Zdot: "Ż" },
+    ...{ times: "×", divide: "÷", plusmn: "±", minus: "−", micro: "µ" },
+    ...{ frac12: "½", frac14: "¼", frac34: "¾", sup1: "¹", sup2: "²" },
+    ...{ sup3: "³", le: "≤", ge: "≥", ne: "≠", asymp: "≈", infin: "∞" },
+    ...{ larr: "←", rarr: "→", lArr: "⇐", rArr: "⇒", permil: "‰" },
+    ...{ dagger: "†", Dagger: "‡", ensp: " ", emsp: " ", thinsp: " " },
   }),
 );
 
+/** What stands on a letter, as in `eacute`. */
+const ACCENTS: Record<string, string> = {
+  ...{ grave: "\u0300", acute: "\u0301", circ: "\u0302", tilde: "\u0303" },
+  ...{ macr: "\u0304", breve: "\u0306", uml: "\u0308", ring: "\u030a" },
+  ...{ dblac: "\u030b", caron: "\u030c", cedil: "\u0327", ogon: "\u0328" },
+};
+
+function accented(name: string): string | undefined {
+  const accent = ACCENTS[name.slice(1)];
+  if (!accent) return undefined;
+  const letter = `${name[0]}${accent}`.normalize("NFC");
+  return letter.length === 1 ? letter : undefined;
+}
+
 export function decodeEntities(text: string): string {
   return text.replace(
-    /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]{2,8}));/gi,
+    /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z][a-z\d]{1,7}));/gi,
     (whole, decimal?: string, hex?: string, name?: string) => {
-      if (name) return NAMED.get(name.toLowerCase()) ?? whole;
+      if (name)
+        return (
+          NAMED.get(name) ??
+          accented(name) ??
+          NAMED.get(name.toLowerCase()) ??
+          whole
+        );
       const code = decimal ? Number(decimal) : parseInt(hex ?? "", 16);
       const real = code > 0 && code <= 0x10ffff && (code & 0xfff800) !== 0xd800;
       return real ? String.fromCodePoint(code) : "";
