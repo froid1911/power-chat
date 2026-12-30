@@ -937,6 +937,25 @@ describe("what it posts", () => {
     expect(await paint("@Fred 画一只猫", "画一只猫")).toBe(1);
   });
 
+  it("paints nothing that only a service asked for", async () => {
+    const all = await standIn();
+    await all.make();
+    for (const [author, files] of [
+      ["webhook:hook1", 0],
+      ["dan", 1],
+    ] as const) {
+      const alert = all.write("general-id", author, "Draw a forest");
+      all.world.think = async ({ call }) => {
+        const what = { description: "a forest", askedWith: "draw a forest" };
+        await call("make_picture", what).catch(() => undefined);
+        return said("Done");
+      };
+      const replyTo = alert.id;
+      await all.ask("general-id", "cleo", "@Fred what is this?", { replyTo });
+      expect(all.posts.at(-1)?.files).toHaveLength(files);
+    }
+  });
+
   it("may only react to thanks, but not leave a question unanswered", async () => {
     const thanks = await answer(
       "",

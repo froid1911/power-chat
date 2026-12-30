@@ -536,7 +536,9 @@ export class Turn {
     this.asking = [
       ...heard,
       text,
-      ...[question, ...chain].map((message) => message?.content ?? ""),
+      ...[question, ...chain.filter((one) => !isByStrangers(one))].map(
+        (message) => message?.content ?? "",
+      ),
       bot.instructions,
     ].map(wordsOf);
     const looks = [...(question ? [question] : []), ...chain.slice(-1)];
@@ -1102,6 +1104,10 @@ export class Turn {
     };
   }
 }
+
+/** Whether it came in from outside: nobody here asked for what it says. */
+const isByStrangers = ({ id, authorId }: ReadMessage) =>
+  hasArrived(id) || isWebhookAuthor(authorId);
 
 /** The words alone, so that a quote counts however it was copied. */
 const wordsOf = (text: string) =>
