@@ -301,7 +301,7 @@ describe("formatForwardedMessage and parseForwarded", () => {
       authorName: "Alice",
       when: "28 Dec 2026, 00:38",
       sourceLink: "?channel=ch-general&message=m1",
-      note: "FYI",
+      note: "",
     });
     const parsed = parseForwarded(first);
     expect(parsed).toEqual({
@@ -323,6 +323,52 @@ describe("formatForwardedMessage and parseForwarded", () => {
     );
     expect(second).not.toContain("**Bob**");
     expect(second).toContain("> Deploy is at 3pm");
+  });
+
+  it("keeps what the first forwarder wrote, under their name", () => {
+    const at = { when: "28 Dec 2026, 00:38", note: "" };
+    const first = formatForwardedMessage({
+      ...at,
+      message: { content: "Deploy is at 3pm" },
+      authorName: "Alice",
+      sourceLink: "?channel=ch-general&message=m1",
+      note: "It moved to Friday, @Carol",
+    });
+    expect(parseForwarded(first)).toBeNull();
+    const second = formatForwardedMessage({
+      ...at,
+      message: { content: first },
+      authorName: "Bob",
+      sourceLink: "?channel=ch-general&message=m2",
+    });
+    expect(second.split("\n")).toEqual([
+      "> **Bob** · [28 Dec 2026, 00:38](<?channel=ch-general&message=m2>)",
+      "> It moved to Friday, @\u200bCarol",
+      ">",
+      "> > **Alice** · [28 Dec 2026, 00:38](<?channel=ch-general&message=m1>)",
+      "> > Deploy is at 3pm",
+    ]);
+    expect(mentionsIn(second)).toEqual([]);
+    // Nobody added a word to it, so it goes on as it is.
+    const third = formatForwardedMessage({
+      ...at,
+      message: { content: second },
+      authorName: "Carol",
+      sourceLink: "?channel=ch-general&message=m3",
+    });
+    expect(third).toBe(second);
+  });
+
+  it("keeps a message that ends in a quote of the same form", () => {
+    const text = formatForwardedMessage({
+      message: { content: "I'd take the second:\n> **Plan** · by Friday\n> b" },
+      authorName: "Bob",
+      when: "28 Dec 2026, 00:38",
+      sourceLink: null,
+      note: "",
+    });
+    expect(text).toContain("I'd take the second:");
+    expect(text).toContain("**Bob**");
   });
 
   it("says when files couldn't be forwarded and stays within MAX_MESSAGE_LENGTH", () => {

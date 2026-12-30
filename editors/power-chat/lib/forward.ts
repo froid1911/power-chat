@@ -132,6 +132,7 @@ const unescapeHeaderText = (text: string): string =>
 /**
  * Reads the original writer, time, link and body from an already-forwarded
  * message, so forwarding it again names the first writer without double-quoting.
+ * Null when something is written above the quote: that would be lost.
  */
 export function parseForwarded(content: string): ForwardedOrigin | null {
   const lines = content.trimEnd().split(/\r?\n/);
@@ -141,6 +142,7 @@ export function parseForwarded(content: string): ForwardedOrigin | null {
   if (end < 0 || !lines[end].startsWith(">")) return null;
   let start = end;
   while (start > 0 && lines[start - 1].startsWith(">")) start--;
+  if (lines.slice(0, start).some((line) => line.trim())) return null;
   const unquoted = lines
     .slice(start, end + 1)
     .map((line) => line.replace(/^>[ \t]?/, ""));
