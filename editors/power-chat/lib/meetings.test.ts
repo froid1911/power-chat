@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { meetingLinkIn } from "./meeting-link.js";
 import { type Meeting, whenOf, withMeeting } from "./meetings.js";
 
@@ -42,6 +42,10 @@ const meeting = (more: Partial<Meeting> = {}): Meeting => ({
 });
 
 describe("whenOf", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("says the day once where it ends on the same", () => {
     const said = whenOf(meeting(), true, now);
     expect(said).toMatch(/16:00 – 17:30$/);
@@ -62,6 +66,19 @@ describe("whenOf", () => {
     expect(whenOf(meeting(one), true, now)).not.toMatch(/–|:/);
     const two = { ...days, endsAt: "2027-01-06T00:00:00.000Z" };
     expect(whenOf(meeting(two), true, now)).toMatch(/4.* – .*5/);
+  });
+
+  it("knows the year of a whole day, also west of UTC", () => {
+    vi.stubEnv("TZ", "America/New_York");
+    const newYear = meeting({
+      ...{ allDay: true, startsAt: "2027-01-01T00:00:00.000Z" },
+      endsAt: "2027-01-02T00:00:00.000Z",
+    });
+    // The reader's own clock says that it begins in 2026.
+    expect(new Date(newYear.startsAt!).getFullYear()).toBe(2026);
+    const on = (now: string) => whenOf(newYear, true, new Date(now));
+    expect(on("2027-01-04T15:00:00.000Z")).not.toContain("2027");
+    expect(on("2026-12-30T15:00:00.000Z")).toContain("2027");
   });
 
   it("is nothing for a meeting without a time", () => {

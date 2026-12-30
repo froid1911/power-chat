@@ -26,14 +26,16 @@ const REPEATS: Record<string, string> = {
   YEARLY: "every year",
 };
 
-const dayOf = (date: Date, now: Date, timeZone?: string) =>
-  new Intl.DateTimeFormat(undefined, {
+const dayOf = (date: Date, now: Date, timeZone?: "UTC") => {
+  const year = timeZone ? date.getUTCFullYear() : date.getFullYear();
+  return new Intl.DateTimeFormat(undefined, {
     weekday: "short",
     day: "numeric",
     month: "short",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+    ...(year === now.getFullYear() ? {} : { year: "numeric" }),
     timeZone,
   }).format(date);
+};
 
 /** When it is, in the reader's own time; null for a meeting without one. */
 export function whenOf(
