@@ -178,7 +178,7 @@ export function PowerChatApp() {
           renownUrl={own ? editUrl : null}
           // A signed-in member setting up a new browser keeps their name.
           checkName={(name) =>
-            state ? nameProblem(state.members, signedInId, name) : null
+            nameProblem(state?.members ?? [], signedInId, name)
           }
           onSave={save}
         />

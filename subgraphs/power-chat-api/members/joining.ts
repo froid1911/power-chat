@@ -7,6 +7,11 @@ import {
 import type { PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
+import {
+  cleanName,
+  nameKey,
+  RESERVED_NAME_KEYS,
+} from "../../../document-models/chat-server/v2/names.js";
 import { driveIconToSet } from "../../../editors/power-chat/kit/app-icon.js";
 import { ARCHIVE_DRIVE_SLUG } from "../../../processors/message-index/config.js";
 import type { Access } from "../access/access.js";
@@ -22,6 +27,7 @@ import { isMember } from "../permissions.js";
 import type { ArchiveDrive } from "../places/archive-drive.js";
 import type { Servers } from "../places/servers.js";
 import { rememberName } from "../profile-store.js";
+import { addressName } from "../renown.js";
 import type { Talks } from "../talks/talks.js";
 import { serverTemplate } from "../template.js";
 import type { Names } from "./names.js";
@@ -104,14 +110,24 @@ export class Joining {
           a.header.createdAtUtcIso.localeCompare(b.header.createdAtUtcIso),
         )[0];
       const template = async (serverId: string, name: string) => {
+        const nobody = { members: [] };
+        const pick = await this.deps.names.nameToJoin(
+          request,
+          owner,
+          args.ownerName,
+        );
+        const ownerName = pick(nobody);
+        // The model refuses a member with such a name, and without its owner
+        // the server would never have an administrator.
+        const isRefused =
+          !cleanName(ownerName, 64) ||
+          RESERVED_NAME_KEYS.has(nameKey(ownerName));
         const setup = await write.execute(
           serverId,
           "main",
           serverTemplate(name, {
             id: owner,
-            name: await this.deps.names
-              .nameToJoin(request, owner, args.ownerName)
-              .then((pick) => pick({ members: [] })),
+            name: isRefused ? addressName(nobody, owner) : ownerName,
             color: args.ownerColor,
           }),
         );

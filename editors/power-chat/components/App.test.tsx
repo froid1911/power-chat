@@ -9,7 +9,9 @@ const world = vi.hoisted(() => ({
   /** Why it doesn't set a drive up. */
   refuses: {} as Record<string, string | undefined>,
   setUps: [] as string[],
+  me: null as object | null,
 }));
+const ann = { id: "0x1", name: "Ann", color: "#fff", signedIn: true };
 
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
@@ -61,10 +63,10 @@ vi.mock("../lib/use-session.js", () => ({
   useSession: () => ({ address: "0x1", problem: null }),
 }));
 vi.mock("../lib/push-browser.js", () => ({ usePushSignOut: () => undefined }));
-vi.mock("../lib/identity.js", async (real) => {
-  const me = { id: "0x1", name: "Ann", color: "#fff", signedIn: true };
-  return { ...(await real<object>()), useMe: () => ({ me, save: () => null }) };
-});
+vi.mock("../lib/identity.js", async (real) => ({
+  ...(await real<object>()),
+  useMe: () => ({ me: world.me, save: () => null }),
+}));
 vi.mock("../lib/profiles.js", () => ({
   useOwnProfile: () => null,
   useRenownEditUrl: () => null,
@@ -82,12 +84,18 @@ const open = async () => {
     app,
     chat: () => has("ChatProvider")?.props.serverId,
     isKeptOut: () => !!has("KeptOut"),
+    checkName: (name: string) =>
+      (
+        app.find(({ props }) => !!props.firstRun)?.props.checkName as (
+          name: string,
+        ) => unknown
+      )(name),
   };
 };
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(world, { drive: "a", refuses: {}, setUps: [] });
+  Object.assign(world, { drive: "a", refuses: {}, setUps: [], me: ann });
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => kept.get(key) ?? null,
@@ -111,5 +119,14 @@ it("asks only now and then for someone who is banned where Connect lacks the cha
   await wait(16_000);
   expect(isKeptOut()).toBe(false);
   expect(chat()).toBe("chat-a");
+  app.end();
+});
+
+it("takes no reserved name from whoever opens a chat first", async () => {
+  world.me = null;
+  const { app, checkName } = await open();
+  await wait(100);
+  expect(checkName("here")).toBe("“here” is reserved for @mentions.");
+  expect(checkName("Ann")).toBeNull();
   app.end();
 });
