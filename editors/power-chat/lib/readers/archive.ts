@@ -51,7 +51,11 @@ function filesInTar(bytes: Uint8Array): { files: Place[]; cut: boolean } {
   let at = 0;
   while (at + BLOCK <= bytes.length && bytes[at] !== 0) {
     const size = Number.parseInt(field(bytes, at + 124, 12).trim() || "0", 8);
-    if (!(size >= 0)) throw new Unreadable(BROKEN);
+    if (!(size >= 0)) {
+      // What is listed by now is good, whatever comes after it.
+      if (files.length >= MOST_ENTRIES) return { files, cut: true };
+      throw new Unreadable(BROKEN);
+    }
     const type = String.fromCharCode(bytes[at + 156]);
     const from = at + BLOCK;
     if (type === "L") longName = field(bytes, from, size);

@@ -110,6 +110,19 @@ it("says that a tar goes on only where it does", async () => {
   expect(await cutOf(MOST_ENTRIES + 1)).toBe(true);
 });
 
+it("lists the files of a tar that goes on with something damaged", async () => {
+  const files = Array.from({ length: MOST_ENTRIES + 1 }, (_, i) => [
+    `${i}.txt`,
+    "",
+  ]);
+  const tar = makeTar(Object.fromEntries(files));
+  // The size of the last one: each empty file is one block of 512.
+  tar.set(new TextEncoder().encode("?".repeat(11)), MOST_ENTRIES * 512 + 124);
+  const { list } = await openArchive(tar, "a.tar");
+  expect(list.entries).toHaveLength(MOST_ENTRIES);
+  expect(list.cut).toBe(true);
+});
+
 it("takes the letters out of a name that turn it around", async () => {
   const { list } = await openArchive(
     makeZip({ "invoice\u202efdp.exe": "A" }),
