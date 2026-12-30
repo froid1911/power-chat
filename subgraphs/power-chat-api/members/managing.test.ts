@@ -1,6 +1,7 @@
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
+import { subscribe } from "../bus.js";
 import { CACHE_KEY } from "../core/cache.js";
 import {
   formerNames,
@@ -48,8 +49,9 @@ async function fixture() {
     );
   await setUpProfiles(profiles);
   const renameInConversations = vi.fn(() => Promise.resolve());
+  let before = () => Promise.resolve();
   const managing = new Managing({
-    tables: { profiles: () => Promise.resolve(profiles) },
+    tables: { profiles: () => before().then(() => profiles) },
     callers: {
       actor: () => "ann",
       checksIdentity: () => true,
@@ -80,6 +82,8 @@ async function fixture() {
       ]),
     });
   return {
+    /** Runs whenever the names of before are about to be written. */
+    atProfiles: (work: () => Promise<void>) => void (before = work),
     change,
     renameInConversations,
     nameOf: (id: string) =>
@@ -102,6 +106,33 @@ it("a new name reaches conversations, and the old one is remembered", async () =
     "ann",
   );
   expect(await former("ann")).toEqual(["Ann"]);
+});
+
+it("the old name is remembered before open apps are told", async () => {
+  const { atProfiles, change } = await fixture();
+  const events = subscribe("s", "ann");
+  let isTold = false;
+  void events.next().then(() => (isTold = true));
+  const toldBefore: boolean[] = [];
+  atProfiles(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    toldBefore.push(isTold);
+  });
+  await change("ann", { name: "Anna" });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await events.return?.();
+  expect(toldBefore).toEqual([false]);
+  expect(isTold).toBe(true);
+});
+
+it("a rename holds although the old name can't be remembered", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const { atProfiles, change, nameOf, renameInConversations } = await fixture();
+  atProfiles(() => Promise.reject(new Error("no database")));
+  await change("ann", { name: "Anna" });
+  warn.mockRestore();
+  expect(nameOf("ann")).toBe("Anna");
+  expect(renameInConversations).toHaveBeenCalledTimes(1);
 });
 
 it("a name given by someone else stays in this chat", async () => {

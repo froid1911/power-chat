@@ -130,30 +130,18 @@ export class Managing {
       const known = await this.deps.names.book.known(restyled);
       if ([...known.values()].some((p) => p.name)) throw nameFromRenown();
     }
-    await this.applyManage(request.clients, args.serverId, actor, parsed);
-    for (const id of new Set(restyled)) {
-      const before = state.members.find((member) => member.id === id)?.name;
-      const name = parsed.findLast(
-        ({ type, input }) =>
-          type === "UPDATE_MEMBER" && input.id === id && input.name,
-      )?.input.name;
-      if (!before || typeof name !== "string" || name.trim() === before) {
-        continue;
-      }
-      if (this.deps.callers.vouched(request)) {
-        await rememberName(
-          await this.deps.tables.profiles(),
-          args.serverId,
-          id,
-          before,
-          Date.now(),
-        );
-      }
-      // Conversations aren't this chat's: only they themselves rename them there.
-      if (id !== actor) continue;
+    const renamed = await this.applyManage(
+      request.clients,
+      args.serverId,
+      actor,
+      parsed,
+      this.deps.callers.vouched(request),
+    );
+    // Conversations aren't this chat's: only they themselves rename them there.
+    if (renamed.includes(actor)) {
       await this.deps
         .talks()
-        .renameInConversations(request.clients, args.serverId, id);
+        .renameInConversations(request.clients, args.serverId, actor);
     }
     return true;
   }
@@ -164,15 +152,17 @@ export class Managing {
    * them through the model first. The reactor would go on after a refused
    * one, and what follows was only allowed together with it. One change at a
    * time for each server, or two could each rely on what the other undoes.
+   * Says who has another name now.
    */
   applyManage(
     clients: Clients,
     serverId: string,
     actor: string,
     parsed: ManageAction[],
-  ): Promise<void> {
+    remembersNames = false,
+  ): Promise<string[]> {
     return withLock(`server:${serverId}`, () =>
-      this.applyManageLocked(clients, serverId, actor, parsed),
+      this.applyManageLocked(clients, serverId, actor, parsed, remembersNames),
     );
   }
 
@@ -181,7 +171,8 @@ export class Managing {
     serverId: string,
     actor: string,
     parsed: ManageAction[],
-  ): Promise<void> {
+    remembersNames = false,
+  ): Promise<string[]> {
     let { version, document } = await this.deps.servers.loadServer(
       read,
       serverId,
@@ -191,6 +182,7 @@ export class Managing {
       ({ document } = await this.deps.servers.loadServer(read, serverId));
     }
     if (!document) throw notAChatServer();
+    const before = document.state.global.members;
     const hadAdmin = administrators(document.state.global).length > 0;
     const built: Parameters<typeof write.execute>[2] = [];
     for (const { type, input } of parsed) {
@@ -234,6 +226,18 @@ export class Managing {
     // all: the others count.
     const touched = channelsTouched(parsed, document.state.global);
     await this.deps.grants.followChange(read, serverId, touched, actor);
+    const { members } = document.state.global;
+    const renamed = failed
+      ? []
+      : before.filter(({ id, name }) =>
+          members.some((member) => member.id === id && member.name !== name),
+        );
+    if (remembersNames) {
+      // Before open apps are told: they ask for the names of before then.
+      await this.rememberNames(serverId, renamed).catch((error: Error) =>
+        console.warn(`[power-chat] couldn't remember a name: ${error.message}`),
+      );
+    }
     serverUpdated(serverId);
     for (const { type, input } of parsed) {
       if (type !== "REMOVE_MEMBER") continue;
@@ -249,5 +253,17 @@ export class Managing {
     // Someone in a call may have lost their place there.
     void this.deps.voice.checkVoice();
     if (failed) throw rejection(failed);
+    return renamed.map(({ id }) => id);
+  }
+
+  private async rememberNames(
+    serverId: string,
+    members: ReadonlyArray<{ id: string; name: string }>,
+  ): Promise<void> {
+    if (members.length === 0) return;
+    const db = await this.deps.tables.profiles();
+    for (const { id, name } of members) {
+      await rememberName(db, serverId, id, name, Date.now());
+    }
   }
 }
