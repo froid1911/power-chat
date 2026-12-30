@@ -1061,7 +1061,8 @@ describe("links, pictures and text boxes", () => {
       ["c.gif", "image/gif"],
       ["d.webp", "image/webp"],
       ["e.bmp", "image/bmp"],
-      ["f.svg", null],
+      ["f.jfif", "image/jpeg"],
+      ["g.svg", null],
     ] as const;
     for (const [index, [name]] of cases.entries()) {
       const path = `word/media/${name}`;
@@ -1083,7 +1084,7 @@ describe("links, pictures and text boxes", () => {
         inline.kind === "PICTURE",
     );
     expect(pictures.map(({ picture }) => picture !== "")).toEqual([
-      ...[true, true, true, true, true, false],
+      ...[true, true, true, true, true, true, false],
     ]);
     expect(pictures[0]?.alt).toBe("Title text");
     expect(layout.pictures["word/media/a.jpg"]?.type).toBe("image/jpeg");
@@ -1091,7 +1092,8 @@ describe("links, pictures and text boxes", () => {
     expect(layout.pictures["word/media/c.gif"]?.type).toBe("image/gif");
     expect(layout.pictures["word/media/d.webp"]?.type).toBe("image/webp");
     expect(layout.pictures["word/media/e.bmp"]?.type).toBe("image/bmp");
-    expect(layout.pictures["word/media/f.svg"]).toBeUndefined();
+    expect(layout.pictures["word/media/f.jfif"]?.type).toBe("image/jpeg");
+    expect(layout.pictures["word/media/g.svg"]).toBeUndefined();
   });
 
   it("puts text boxes from drawings and VML into boxes, taking Choice not Fallback", async () => {
