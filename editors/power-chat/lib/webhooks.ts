@@ -78,7 +78,7 @@ export const SENDERS: Record<WebhookSignature, Sender> = {
   },
   STRIPE: {
     label: "Stripe",
-    hint: "Stripe signs what it sends with its own signing secret.",
+    hint: "For what sends a text and signs as Stripe does. Stripe's own events can't be shown yet.",
     secret: "Signing secret",
     later: true,
   },

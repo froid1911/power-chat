@@ -334,6 +334,11 @@ describe("the settings of a webhook", () => {
     expect(guide(false)).toContain("See more");
     expect(guide(true)).toContain("very-secret");
   });
+  it("say that Stripe's own events aren't written", () => {
+    const html = details(webhook({ signature: "STRIPE" }));
+    expect(html).toContain("own events can&#x27;t be shown yet");
+    expect(html).not.toContain("Choose the events");
+  });
   it("offer to take it over only when its maker is gone", () => {
     expect(details(webhook())).toContain(">Pause<");
     expect(details(webhook({ standing: "PAUSED" }))).toContain(">Resume<");

@@ -99,16 +99,10 @@ export function WebhookGuide({
         )}
         {signature === "STRIPE" && (
           <Way title="Stripe">
-            <Steps>
-              <li>
-                Add an endpoint for webhooks at Stripe, with this address.
-              </li>
-              <li>Choose the events it sends.</li>
-              <li>
-                Copy the signing secret that Stripe shows then, and put it in
-                here under Change.
-              </li>
-            </Steps>
+            Stripe's own events can't be shown yet: they have no text in them,
+            so they are refused. To have them here, let a script turn each one
+            into a <code>text</code>. If it signs as Stripe does, it can send
+            that to this address, with the same secret at both ends.
           </Way>
         )}
         {signature === "TOKEN" && (
