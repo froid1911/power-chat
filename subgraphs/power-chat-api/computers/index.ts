@@ -452,8 +452,9 @@ export class Computers {
       return { allowed: false, do: [] };
     }
     if (pending) return this.untilAllowed(header, pending, signal);
-    await this.assertMayLend(row);
+    // Before the next look: if it is unlinked meanwhile, this line knows.
     const line = this.lineOf(row.id);
+    await this.assertMayLend(row);
     if (body.leaving === true) {
       line.pause();
       this.tick();

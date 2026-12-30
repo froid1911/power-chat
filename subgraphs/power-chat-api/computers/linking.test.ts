@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Codes } from "./codes.js";
 import { botsOn, computerById } from "./store.js";
 import { failure, OLLAMA, PLAN, until, withComputers } from "./stand-in.js";
@@ -250,6 +250,18 @@ describe("linking a computer", () => {
     expect((await w.call("computers/leave", {}, again.who)).status).toBe(200);
     expect(await computerById(w.db, again.id)).toBeUndefined();
     expect((await w.shown(botId)).ai).toBeNull();
+  });
+
+  it("is over for a call that is just being checked", async () => {
+    const w = await withComputers();
+    const { id, who, program } = await w.linked("ann", await w.make());
+    await program.stop();
+    vi.spyOn(w.deps, "isShutOut").mockImplementationOnce(async () => {
+      await w.bots.computers.remove(w.by("ann"), id);
+      return false;
+    });
+    const { status, body } = await w.call("computers/wait", {}, who);
+    expect([status, body.error?.code]).toEqual([401, "NOT_LINKED"]);
   });
 
   it("allows so many and no more", async () => {
