@@ -1628,7 +1628,7 @@ describe("longer work", () => {
       preprocess: (_file: Blob, more: object) =>
         Promise.resolve({ ...more, ref: "attachment://v1:a", sizeBytes: 1 }),
       upload: () => Promise.resolve(),
-      download: () => Promise.resolve({ body: "1" }),
+      download: () => Promise.resolve({ header: { sizeBytes: 1 }, body: "1" }),
     } as unknown as ServerAttachments);
     onTestFinished(() => setServerAttachments(undefined));
     for (const place of ["general", "ops"] as const) {

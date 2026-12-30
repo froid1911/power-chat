@@ -7,16 +7,19 @@ import { Files, type FilesDeps } from "./files.js";
 
 vi.mock("../scan.js", () => ({ clamavConfig: () => null }));
 
-function fixture() {
+/** A film of ten bytes, and what its sender says about it. */
+function fixture(said: object = {}, stored = 10) {
   const file = {
     id: "f",
     fileName: "clip.mp4",
     sizeBytes: 10,
     mimeType: "video/mp4",
     ref: "attachment://v1:a",
+    ...said,
   };
   const cancel = vi.fn();
   const download = vi.fn(async () => ({
+    header: { sizeBytes: stored },
     body: new ReadableStream({
       start(controller) {
         for (const chunk of ["012", "3456", "789"])
@@ -75,18 +78,40 @@ it("serves only the requested bytes, cancelling the attachment stream", async ()
   }
 });
 it("rejects empty, impossible and multiple byte ranges", async () => {
-  const { get, download } = fixture();
-  for (const range of [
+  const { get, cancel } = fixture();
+  const ranges = [
     "bytes=-",
     "bytes=-0",
     "bytes=10-",
     "bytes=2-1",
     "bytes=0-1,4-5",
     "bytes=X-",
-  ]) {
+  ];
+  for (const range of ranges) {
     const response = await get(range);
     expect(response.status).toBe(416);
     expect(response.headers.get("content-range")).toBe("bytes */10");
   }
-  expect(download).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledTimes(ranges.length);
+});
+it("goes by the size that is stored, whatever the message says", async () => {
+  for (const sizeBytes of [1, 1000]) {
+    const { get } = fixture({ sizeBytes });
+    const full = await get();
+    expect(full.headers.get("content-length")).toBe("10");
+    await full.body?.cancel();
+    const part = await get("bytes=7-");
+    expect(part.headers.get("content-range")).toBe("bytes 7-9/10");
+    expect(await part.text()).toBe("789");
+  }
+});
+it("holds back a file over the limit that was said to be smaller", async () => {
+  const large = 9 * 1024 * 1024;
+  const { get, cancel } = fixture({ sizeBytes: 1 }, large);
+  expect((await get()).status).toBe(404);
+  expect((await get("bytes=0-1")).status).toBe(404);
+  expect(cancel).toHaveBeenCalledTimes(2);
+  // Sent under a higher limit, it still opens.
+  const before = fixture({ sizeBytes: large }, large);
+  expect((await before.get()).status).toBe(200);
 });

@@ -4,7 +4,11 @@
  */
 import { serverAttachments } from "../../../processors/message-index/server-attachments.js";
 import type { Access } from "../access/access.js";
-import { type AttachmentDto, fileHeaders } from "../attachments.js";
+import {
+  type AttachmentDto,
+  fileHeaders,
+  maxFileBytes,
+} from "../attachments.js";
 import type { Bots } from "../bots/index.js";
 import { cache } from "../core/cache.js";
 import type { Finding } from "../messages/finding.js";
@@ -74,10 +78,21 @@ export class Files {
           );
         }
       }
-      const size = file.sizeBytes;
+      const { header, body } = await client.download({
+        documentId,
+        ref: file.ref as `attachment://v${number}:${string}`,
+      });
+      // As it is stored: the size in the message is only what its sender said.
+      const size = header.sizeBytes;
+      // One sent under a higher limit stays: it was said how large it is.
+      if (size > file.sizeBytes && size > maxFileBytes()) {
+        await body.cancel();
+        return missing();
+      }
       const part =
         range && /^bytes=/i.test(range) ? byteRange(range, size) : undefined;
-      if (part === null)
+      if (part === null) {
+        await body.cancel();
         return new Response(null, {
           status: 416,
           headers: {
@@ -85,16 +100,14 @@ export class Files {
             "content-range": `bytes */${size}`,
           },
         });
-      const { body } = await client.download({
-        documentId,
-        ref: file.ref as `attachment://v${number}:${string}`,
-      });
+      }
+      const headers = fileHeaders({ ...file, sizeBytes: size });
       if (part) {
         const { start, end } = part;
         return new Response(sliceStream(body, start, end + 1), {
           status: 206,
           headers: {
-            ...fileHeaders(file),
+            ...headers,
             "accept-ranges": "bytes",
             "content-range": `bytes ${start}-${end}/${size}`,
             "content-length": String(end - start + 1),
@@ -102,7 +115,7 @@ export class Files {
           },
         });
       }
-      return new Response(body, { headers: fileHeaders(file) });
+      return new Response(body, { headers });
     } catch (error) {
       if ((error as Error).name === "ScanUnavailable") {
         // Set up to scan but can't: hold the file back rather than serve it unchecked.
