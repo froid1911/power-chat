@@ -39,7 +39,8 @@ vi.mock("react", async (real) => ({
   useRef: (current: unknown) => useMemo(() => ({ current }), []),
   useState: (first: unknown) => {
     const mine = cell();
-    mine.set ??= (value: unknown) => {
+    mine.set ??= (to: unknown) => {
+      const value = typeof to === "function" ? to(mine.value) : to;
       if (Object.is(mine.value, value)) return;
       mine.value = value;
       box.again = true;
@@ -374,6 +375,30 @@ it("reads Connect's own copy, as before, where the drive is copied whole", async
   expect(live).toBe(false);
   // The copy may be behind: the server is asked, for this one alone.
   expect(asked).toEqual([`chat-1`]);
+});
+
+it("keeps the newest state when an older answer comes last", async () => {
+  remote.meta.filter.documentId = [];
+  here = { [`chat-1`]: chat(1, `At 1`) };
+  const answers: Array<(revision: number) => void> = [];
+  const documentState = () =>
+    new Promise((done) => {
+      answers.push((revision) =>
+        done({ revision, global: chat(revision, `At ${revision}`).global }),
+      );
+    });
+  api = { documentState } as unknown as ChatApi;
+  const { refresh } = await draw();
+  void refresh(`chat-1`);
+  await soon();
+  answers[1](3);
+  expect((await draw()).state?.name).toBe(`At 3`);
+  answers[0](2);
+  expect((await draw()).state?.name).toBe(`At 3`);
+  void refresh(`chat-1`);
+  await soon();
+  answers[2](4);
+  expect((await draw()).state?.name).toBe(`At 4`);
 });
 
 it("takes the oldest of several chat servers", async () => {

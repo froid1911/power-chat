@@ -102,11 +102,15 @@ export function useDriveServer(api: ChatApi) {
         if (shown.current !== serverId) return;
         setFailed(latest ? null : { id: serverId, why: CLOSED });
         if (!latest) return;
-        setFresh({
+        const next = {
           id: serverId,
           revision: latest.revision,
           state: latest.global as ServerState,
-        });
+        };
+        // Of two requests, the older may be answered last.
+        setFresh((was) =>
+          was?.id === serverId && was.revision > next.revision ? was : next,
+        );
       } catch (error) {
         if (shown.current !== serverId) return;
         setFailed({ id: serverId, why: (error as Error).message });
