@@ -152,18 +152,19 @@ export async function noteDelivery(
 ): Promise<void> {
   const known = await db
     .selectFrom("webhooks")
-    .select("last_at")
+    .select("id")
     .where("id", "=", row.webhook_id)
     .executeTakeFirst();
   // Deleted meanwhile, and its deliveries with it.
   if (!known) return;
-  const { at } = row;
-  if (!known.last_at || known.last_at <= at) {
-    await changeWebhook(db, row.webhook_id, {
-      last_at: at,
-      last_result: row.result,
-    });
-  }
+  await db
+    .updateTable("webhooks")
+    .set({ last_at: row.at, last_result: row.result })
+    .where("id", "=", row.webhook_id)
+    .where((eb) =>
+      eb.or([eb("last_at", "is", null), eb("last_at", "<=", row.at)]),
+    )
+    .execute();
   await deliveriesIn(db).put(row);
 }
 

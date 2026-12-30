@@ -115,6 +115,18 @@ describe("the webhooks' tables", () => {
     });
   });
 
+  it("remember the later one of two that are written at once", async () => {
+    const db = await setUp();
+    await Promise.all([
+      noteDelivery(db, delivery("d2", { at: at(500), result: "REFUSED" })),
+      noteDelivery(db, delivery("d1")),
+    ]);
+    expect(await webhookById(db, "w1")).toMatchObject({
+      last_at: at(500),
+      last_result: "REFUSED",
+    });
+  });
+
   it("know a delivery again only when it became a message", async () => {
     const db = await setUp();
     await noteDelivery(db, delivery("d1", { delivery_key: "k1" }));
