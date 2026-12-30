@@ -208,7 +208,11 @@ export function EmojiPicker({
   }, [anchor, onClose]);
 
   const results = useMemo(() => {
-    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    // Also as the line at the bottom writes a name, such as :red_heart:
+    const terms = query
+      .toLowerCase()
+      .split(/[\s_:]+/)
+      .filter(Boolean);
     if (terms.length === 0) return null;
     const found: string[] = [];
     for (const group of groups) {

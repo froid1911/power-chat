@@ -100,6 +100,17 @@ describe("the open picker", () => {
     ]);
   });
 
+  it("finds every emoji by its name as it is shown", () => {
+    const missed = groups
+      .flatMap(({ emojis }) => emojis)
+      .filter(([emoji, words]) => {
+        const value = `:${words.split(" ")[0]}:`;
+        input().props.onChange({ target: { value } });
+        return !picker.elements().some(({ key }) => key === emoji);
+      });
+    expect(missed).toEqual([]);
+  });
+
   it("forgets a cell that the pointer or the keyboard left", () => {
     cell().props.onMouseEnter();
     grid().props.onMouseLeave();
