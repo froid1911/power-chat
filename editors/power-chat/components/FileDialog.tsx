@@ -110,14 +110,16 @@ async function contentOf(
 }
 
 function useContent(opened: Opened, source: boolean) {
-  const [content, setContent] = useState<Content | null>(null);
+  const [content, setContent] = useState<
+    (Content & { source: boolean }) | null
+  >(null);
   const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const gone = new AbortController();
     const { signal } = gone;
     contentOf(opened, source, signal).then(
-      (content) => !signal.aborted && setContent(content),
+      (content) => !signal.aborted && setContent({ ...content, source }),
       (e: Error) => !signal.aborted && setError(e),
     );
     return () => gone.abort();
@@ -495,7 +497,8 @@ function Level({
           />
         ) : content ? (
           <Shield
-            key={`${source}`}
+            // Not before the other view is here: the old one may fail again.
+            key={`${content.source}`}
             instead={
               <Sentence text={CANT} onDownload={() => download(opened)} />
             }

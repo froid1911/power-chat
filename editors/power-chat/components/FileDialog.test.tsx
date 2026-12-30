@@ -88,6 +88,8 @@ async function open() {
       drawn.find(({ props }) => props.label === label)?.props as
         | { on?: boolean; lit?: boolean; onClick: () => void }
         | undefined,
+    /** Another key draws it anew, also after it failed. */
+    shield: () => drawn.find((each) => nameOf(each) === "Shield")!.key,
     note: () =>
       drawn.find(({ type, props }) => type === "div" && props.role === "status")
         ?.props.children as { props: { children: string } } | null,
@@ -101,6 +103,15 @@ it("says in one way only which view a click leads to", async () => {
   const back = tool("Show it as it is meant");
   expect(back).toMatchObject({ lit: true });
   expect(back?.on).toBeUndefined();
+});
+
+it("draws the other view anew only once that is here", async () => {
+  const { tool, shield } = await open();
+  const before = shield();
+  tool("Show it as it is written")!.onClick();
+  expect(shield()).toBe(before);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(shield()).not.toBe(before);
 });
 
 it("says the same words again for their full time", async () => {
