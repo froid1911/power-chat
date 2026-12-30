@@ -269,6 +269,85 @@ describe("the end of a recording", () => {
     expect((await row())?.ended_at).toBe(new Date(world.time).toISOString());
   });
 
+  it("is when the room was last in use, though it was noticed days later", async () => {
+    const told: Array<string | null> = [];
+    const { setStatus } = world.deps;
+    world.deps.setStatus = (doc, status, endedAt) => {
+      told.push(endedAt);
+      return setStatus(doc, status, endedAt);
+    };
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    // The call goes on for a while without Switchboard, and then ends.
+    world.end("ann", sound(20));
+    world.inside = [];
+    world.time += 3 * 24 * 60 * MINUTE;
+    await step(4);
+    expect(await lines()).not.toEqual([]);
+    const end = new Date(T0 + 20_000).toISOString();
+    expect(await row()).toMatchObject({ state: "READY", ended_at: end });
+    expect(told).toEqual([end]);
+  });
+
+  it("is when someone was last seen if the sound went down with it all", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    world.time += MINUTE;
+    await step();
+    const seen = new Date(world.time).toISOString();
+    world.running.clear();
+    world.inside = [];
+    world.time += 24 * 60 * MINUTE;
+    await step();
+    world.time += 2 * MINUTE;
+    await step(3);
+    expect(await row()).toMatchObject({ state: "INCOMPLETE", ended_at: seen });
+  });
+
+  it("is put right by words that come on a second try", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step(2);
+    world.end("ann", sound(50, 5, 5));
+    world.inside = [];
+    world.failWith = new TranscriptionError("It answered 400.", false);
+    world.time += 60 * MINUTE;
+    await step();
+    world.time += GIVE_UP_MS;
+    await step(3);
+    expect(await row()).toMatchObject({
+      state: "INCOMPLETE",
+      ended_at: new Date(T0).toISOString(),
+    });
+    world.failWith = null;
+    await tryAgain(world.db, id, world.time);
+    await step(3);
+    expect(await row()).toMatchObject({
+      state: "READY",
+      ended_at: new Date(T0 + MINUTE).toISOString(),
+    });
+  });
+
+  it("is the moment someone stopped it", async () => {
+    world.enter("ann");
+    await step();
+    world.time += 2500;
+    await stopRecording(world.db, id, world.time);
+    const end = new Date(world.time).toISOString();
+    world.time += MINUTE;
+    await step(2);
+    expect(await row()).toMatchObject({ state: "READY", ended_at: end });
+  });
+
+  it("comes after four hours though the voice server can't be asked", async () => {
+    world.deps.people = () => Promise.reject(new Error("down"));
+    world.time += MAX_RECORDING_MS;
+    await step();
+    expect((await row())?.state).not.toBe("RECORDING");
+  });
+
   it("without a word said is a finished meeting too", async () => {
     await stopRecording(world.db, id, world.time);
     await step(2);
