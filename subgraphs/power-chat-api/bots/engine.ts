@@ -2011,14 +2011,23 @@ export class Engine {
         asker,
       });
     }
-    const said = await this.say(job, { content: written.content, files }, true);
+    const unsay = async () => {
+      await this.changes().withdraw(changes);
+      await takeBack();
+    };
+    let said: Outcome | "CLOSED";
+    try {
+      said = await this.say(job, { content: written.content, files }, true);
+    } catch (error) {
+      // It may have arrived all the same, and then its cards are needed.
+      const posted = await this.deps.find([answerIdOf(job.row.id)]);
+      if (posted.length === 0) await unsay();
+      throw error;
+    }
     // Only what everybody can see a card of may happen.
     if (said !== "CLOSED" && said.result === "ANSWERED") {
       this.changes().goAhead(changes, asker.id);
-    } else {
-      await this.changes().withdraw(changes);
-      await takeBack();
-    }
+    } else await unsay();
     return said === "CLOSED" ? this.shut(job) : said;
   }
 

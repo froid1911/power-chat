@@ -1181,6 +1181,18 @@ describe("once and no more", () => {
       [],
     );
   });
+
+  it("leaves no card behind when posting breaks", async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    w.world.beforePost = () => Promise.reject(new Error("not ready"));
+    await w.ask("general-id", "cleo", "@Fred add the note Oak, An oak");
+    expect(w.told[0]).toMatch(/right after you have answered/);
+    expect(w.ran).toEqual([]);
+    expect(await w.db.selectFrom("bot_changes").selectAll().execute()).toEqual(
+      [],
+    );
+  });
 });
 
 describe("a change that is proposed once more", () => {

@@ -996,6 +996,31 @@ describe("a job that a bot proposes", () => {
     ).toMatchObject({ state: "ON" });
   });
 
+  it("is taken back when posting breaks, unless its answer arrived", async () => {
+    const all = await setUp();
+    const { id } = await proposed(all);
+    const { post } = all.deps;
+    const atFive = proposes({
+      ...FRIDAYS,
+      when: { ...FRIDAYS.when, time: "17:00" },
+      saidWhen: ["at five"],
+    });
+    all.world.think = atFive;
+    all.deps.post = () => Promise.reject(new Error("not ready"));
+    await all.ask("general-id", "cleo", "@Fred no, at five");
+    expect(all.posts).toHaveLength(1);
+    expect(await all.list()).toMatchObject([{ id, state: "PROPOSED" }]);
+    all.deps.post = async (message) => {
+      await post(message);
+      throw new Error("too late");
+    };
+    await all.ask("general-id", "cleo", "@Fred no, at five");
+    expect(all.posts).toHaveLength(2);
+    expect(await all.list()).toMatchObject([
+      { state: "PROPOSED", when: { time: "17:00" } },
+    ]);
+  });
+
   it("said twice in one answer is one, and four are too many", async () => {
     const all = await setUp();
     all.world.think = proposes(
