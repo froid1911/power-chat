@@ -132,11 +132,19 @@ const shownOf = ({ title, lines, touches, basis }: ChangePlan) =>
     basis,
   ]);
 
+const MINUS_WORD =
+  /(?<!\p{L})(?:minus|negative|moins|menos|meno|min)\p{Zs}+(?=(?:\p{Sc}\s?)?\.?\p{N})/gu;
 /** Also "-$5", but neither "2-5" nor "- 5", which can be a list. */
 const MINUS = /(?<![\p{L}\p{N}])[-−–](?:\p{Sc}\s?)?(?=\.?\p{N})/gu;
-/** What stands within a number: "1.5", ".5", "1,500", "1 500", "12:30". */
+/** What stands within a number: "1.5", ".5", "1,500", "1 500", "12:30", "1/2". */
 const WITHIN =
-  /(?<=\p{N})[.,:'’](?=\p{N})|(?<![\p{L}\p{N}.])\.(?=\p{N})|(?<=(?<![\p{L}\p{N}])\p{N}{1,3})[ \u00a0\u202f](?=\p{N}{3}(?!\p{N}))/gu;
+  /(?<=\p{N})[.,:'’](?=\p{N})|(?<![\p{L}\p{N}.])\.(?=\p{N})|(?<=(?<![\p{L}\p{N}])\p{N}{1,3})\p{Zs}(?=\p{N}{3}(?!\p{N}))/gu;
+/** "1 / 2", "3 1/2", "3 ½". */
+const FRACTION =
+  /(?<=\p{N})(?:\p{Zs}?[/⁄]\p{Zs}?(?=\p{N})|\p{Zs}(?=\p{N}+\p{Zs}?[/⁄]\p{Zs}?\p{N}|\p{No}))/gu;
+/** "5 million" isn't 5. */
+const TIMES =
+  /(?<=\p{N})\p{Zs}(?=(?:hundred|hundert|honderd|thousand|tausend|tsd|duizend|mille|mila|mil|mio|mrd|mil(?:li|i|l|j|h)(?:[oó]e?n|ard|[ãõ])\p{L}*|(?:b|tr)illi(?:on|ard)\p{L}*)(?!\p{L}))/gu;
 /** "1,500" and "1.500" can be a thousand or a fraction, so they differ. */
 const EITHER = /(?<=(?<!\p{N})[1-9]\p{N}{0,2})[.,](?=\p{N}{3}(?!\p{N}))/gu;
 /** The end of "5.00", which is 5. */
@@ -148,9 +156,12 @@ const wordsOf = (text: string) =>
     text
       .toLowerCase()
       .replace(/[~_]/g, " ")
+      .replace(MINUS_WORD, "-")
       .replace(MINUS, " ~")
       .replace(EITHER, (sign) => (sign === "." ? "_ ~ _" : "_ ~~ _"))
       .replace(WITHIN, "_ _")
+      .replace(FRACTION, "_ _")
+      .replace(TIMES, "_ _")
       .match(/[\p{L}\p{N}~_]+/gu) ?? []
   ).join(" ");
 
