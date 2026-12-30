@@ -1,5 +1,5 @@
 /** One webhook: its address, a test, what came lately, and ending it. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Webhook, WebhookDelivery } from "../lib/api.js";
 import { pollWhileSeen } from "../lib/poll.js";
 import { testText } from "../lib/webhooks.js";
@@ -68,6 +68,8 @@ export function WebhookDetails({
     ? "you"
     : (state.members.find((m) => m.id === webhook.madeBy)?.name ??
       webhook.madeByName);
+  const becomesMine = standing === "PAUSED" && !mine;
+  const resuming = useId();
   const pause = (paused: boolean) => {
     setSaid(null);
     void change(() => api.pauseWebhook(serverId, me.id, id, paused));
@@ -196,12 +198,22 @@ export function WebhookDetails({
           {(standing === "ON" || standing === "PAUSED") && (
             <GhostButton
               disabled={busy}
+              aria-describedby={becomesMine ? resuming : undefined}
               onClick={() => pause(standing === "ON")}
             >
               {standing === "ON" ? "Pause" : "Resume"}
             </GhostButton>
           )}
         </div>
+        {becomesMine && (
+          <p
+            id={resuming}
+            className="mt-2 text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]"
+          >
+            If you resume it, it writes in your name from then on. Jobs of bots
+            that it starts wait until an administrator lets them go on.
+          </p>
+        )}
         <p
           role="status"
           className={`mt-2 text-[13.5px] empty:hidden ${said?.wrong ? "text-[var(--pc-danger)]" : ""}`}

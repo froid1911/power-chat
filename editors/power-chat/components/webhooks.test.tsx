@@ -412,6 +412,18 @@ describe("the settings of a webhook", () => {
     expect(html).toContain("name of Bob");
     expect(html).not.toContain(">Resume<");
   });
+  it("say before someone resumes another one's that it becomes theirs", () => {
+    const says = "it writes in your name from then on";
+    const theirs = details(webhook({ standing: "PAUSED" }));
+    expect(theirs).toContain(says);
+    const id = /aria-describedby="([^"]+)"[^>]*>Resume</.exec(theirs)?.[1];
+    expect(theirs).toContain(`<p id="${id}"`);
+    for (const of of [
+      webhook({ standing: "PAUSED", madeBy: "0x2" }),
+      webhook({ standing: "ON" }),
+    ])
+      expect(details(of)).not.toContain(says);
+  });
 });
 
 describe("the list of webhooks", () => {
