@@ -179,6 +179,45 @@ describe("words in between", () => {
   });
 });
 
+describe("words that come when the answer is there", () => {
+  const late = async (cost: number) => {
+    const when: Between[] = [];
+    const { fetch, sent } = standIn(says("Dollars.", cost), says("Euros.", 0));
+    const between = (at: Between) => {
+      when.push(at);
+      return Promise.resolve(when.length === 2 ? "Dan adds: in euros" : null);
+    };
+    const result = await ask({ fetch, between, maxCostUsd: 0.1 });
+    return { result, when, sent };
+  };
+
+  it("are paid for no more when the money is gone, and the answer stays", async () => {
+    const { result, when, sent } = await late(0.1);
+    expect(sent).toHaveLength(1);
+    // Nobody can add anything that would go unheard, too.
+    expect(when).toEqual(["STEP", "LAST"]);
+    expect(result).toMatchObject({
+      ok: true,
+      text: "Dollars.\n\nWhat was added last isn't in this: the money is used up.",
+      endedBy: "COST",
+    });
+  });
+
+  it("get one last answer when there is money for just that", async () => {
+    const { result, when, sent } = await late(0.06);
+    expect(when).toEqual(["STEP", "END", "LAST"]);
+    expect(sent[1].body.tool_choice).toBe("none");
+    expect(result).toMatchObject({ text: "Euros.", endedBy: "COST" });
+  });
+
+  it("change nothing about an answer that nobody added to", async () => {
+    const { fetch } = standIn(says("Dollars.", 0.4));
+    const between = () => Promise.resolve(null);
+    const result = await ask({ fetch, between, maxCostUsd: 0.1 });
+    expect(result).toMatchObject({ text: "Dollars.", endedBy: "ANSWER" });
+  });
+});
+
 describe("limits that change", () => {
   it("let it go on when they grow", async () => {
     let maxSteps = 1;

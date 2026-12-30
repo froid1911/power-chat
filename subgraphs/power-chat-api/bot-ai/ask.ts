@@ -66,6 +66,9 @@ const NOW = {
 const NOT_YET =
   "Not done: the work pauses here. If it is still needed, do it when you go on.";
 
+/** For people, under an answer that was there already. */
+const NOT_IN_IT = "What was added last isn't in this: the money is used up.";
+
 class Stopped extends Error {}
 
 /** What it takes to go on with a talk. */
@@ -261,12 +264,21 @@ class Work {
       const text = without(o.key, said.text).trim();
       if (last !== null || said.calls.length === 0) {
         if (text !== "") {
-          const more = last === null ? await this.meanwhile("END") : [];
-          if (more.length === 0) {
-            return { ok: true, text, endedBy: last ?? "ANSWER" };
+          if (last !== null) return { ok: true, text, endedBy: last };
+          await this.lookAtLimits();
+          const left = this.left(this.lastCostUsd);
+          const more = await this.meanwhile(left === "NONE" ? "LAST" : "END");
+          if (more.length === 0) return { ok: true, text, endedBy: "ANSWER" };
+          if (left === "NONE") {
+            // Better than to lose an answer that is paid for.
+            const all = `${text}\n\n${NOT_IN_IT}`;
+            return { ok: true, text: all, endedBy: "COST" };
           }
           messages.push(...said.back, ...more);
-          await this.lookAtLimits();
+          if (left === "ONE") {
+            last = "COST";
+            nudge = this.nudge(last);
+          }
           continue;
         }
         if (nudged) {
@@ -280,7 +292,11 @@ class Work {
           const refused = said.calls.map((call) => ({ call, text: why }));
           messages.push(...said.back, ...format.results(refused));
         }
+        await this.lookAtLimits();
+        const left = this.left(this.lastCostUsd);
+        if (left === "NONE") return this.tooDear();
         nudge = this.nudge(last ?? "STEPS", last === null);
+        if (left === "ONE") last ??= "COST";
         continue;
       }
       messages.push(...said.back);
@@ -302,9 +318,9 @@ class Work {
       this.whole = messages.length;
       if (used.pauses) return { ok: true, text: "", endedBy: "PAUSE" };
       await this.lookAtLimits();
-      const next = this.next(used);
-      if (this.cost.usd + next > this.maxCostUsd * OVER) return this.tooDear();
-      if (this.cost.usd + 2 * next > this.maxCostUsd) {
+      const left = this.left(this.next(used));
+      if (left === "NONE") return this.tooDear();
+      if (left === "ONE") {
         last = "COST";
         nudge = this.nudge(last);
       }
@@ -318,6 +334,12 @@ class Work {
   private nudge(why: "STEPS" | "COST", empty = false): Json {
     const text = empty ? "You gave no answer. Give it now." : NOW[why];
     return this.format.person([{ type: "text", text }]);
+  }
+
+  /** For how many more requests there is money, if the next one costs this. */
+  private left(next: number): "NONE" | "ONE" | "MORE" {
+    if (this.cost.usd + next > this.maxCostUsd * OVER) return "NONE";
+    return this.cost.usd + 2 * next > this.maxCostUsd ? "ONE" : "MORE";
   }
 
   /** What another request will cost: like the last, and what is new. */

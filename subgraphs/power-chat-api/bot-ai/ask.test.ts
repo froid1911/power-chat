@@ -336,6 +336,13 @@ describe("limits", () => {
     );
   });
 
+  it("no second try at an empty answer when the money is gone", async () => {
+    const { fetch, sent } = standIn(says("", 0.4), says("Here."));
+    const result = await ask({ fetch, maxCostUsd: 0.1 });
+    expect(result).toMatchObject({ ok: false, reason: "TOO_DEAR" });
+    expect(sent).toHaveLength(1);
+  });
+
   it("says that it is the money, also to calls that it refuses", async () => {
     const { fetch, sent } = standIn(
       wants([["read", "{}"]], 0.04),
