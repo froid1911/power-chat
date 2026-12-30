@@ -210,7 +210,7 @@ export function numbered(
       const all = [...said, ...numbers].join(" ");
       if (all) return `${blank}${all}`;
       // A tab may part the cells of a table.
-      return isCode ? (blank ?? "").replace(/ /g, "") : "";
+      return (blank ?? "").replace(/ /g, "");
     });
   const made = isAllCode
     ? withNumbers(text, true)

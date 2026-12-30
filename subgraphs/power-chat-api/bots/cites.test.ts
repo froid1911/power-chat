@@ -241,6 +241,12 @@ it("leaves every value of a table in its column", () => {
   expect(docs).toEqual(["doc-one", "doc-two", "doc-lead"]);
   const block = "```\nLease\t[[none]]\t2028\n```";
   expect(write(block).content).toBe("```\nLease\t\t2028\n```");
+  // Plain text and an answer have such rows, too.
+  const said = "Lease\t[[none]]\t2028\nLoan\t [[d9]]\t2029";
+  const bare = "Lease\t\t2028\nLoan\t\t2029";
+  const plain = write(said, { files: [file("a.txt", said)] });
+  expect(plain.files[0].text).toBe(bare);
+  expect(plain.content).toBe(bare);
 });
 
 it("puts only the number into code in a line, where a link is shown as it is written", () => {
