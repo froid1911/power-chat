@@ -3,6 +3,7 @@ import { GraphQLError } from "graphql";
 import {
   nameKey,
   RESERVED_NAME_KEYS,
+  sameNameAs,
 } from "../../document-models/chat-server/v2/names.js";
 import {
   headerProblem,
@@ -51,6 +52,8 @@ export function checkedName(
   members: ServerState["members"],
   formerNames: readonly string[],
   whose = "webhook",
+  /** What it is called already. */
+  own?: string,
 ): string {
   const name = given.replace(/[\p{C}\s]+/gu, " ").trim();
   if (!name || Array.from(name).length > MAX_NAME) {
@@ -59,20 +62,20 @@ export function checkedName(
       "INVALID_NAME",
     );
   }
-  const key = nameKey(name);
-  if (RESERVED_NAME_KEYS.has(key)) {
+  if (RESERVED_NAME_KEYS.has(nameKey(name))) {
     throw refused(
       `“${name}” is reserved for @mentions. Pick another name.`,
       "NAME_TAKEN",
     );
   }
-  if (members.some((member) => nameKey(member.name) === key)) {
+  const isSame = sameNameAs(name, own);
+  if (members.some((member) => isSame(member.name))) {
     throw refused(
       `A member of this chat is called “${name}”. Pick another name.`,
       "NAME_TAKEN",
     );
   }
-  if (formerNames.some((former) => nameKey(former) === key)) {
+  if (formerNames.some(isSame)) {
     throw refused(
       `A member of this chat was called “${name}” before. Pick another name.`,
       "NAME_TAKEN",
@@ -163,7 +166,13 @@ export function checkedInput(
   formerNames: readonly string[],
   before?: WebhookRow,
 ): CheckedInput {
-  const name = checkedName(input.name, state.members, formerNames);
+  const name = checkedName(
+    input.name,
+    state.members,
+    formerNames,
+    undefined,
+    before?.name,
+  );
   const color = checkedColor(input.color);
   if (!channelFor(state, input.channelId)) {
     throw refused(

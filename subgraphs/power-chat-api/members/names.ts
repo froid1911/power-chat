@@ -217,7 +217,7 @@ export class Names {
       ]);
       return now.members.flatMap(({ id, name: from }) => {
         const real = known.get(id)?.name;
-        const name = real && freeName(taken, id, real);
+        const name = real && freeName(taken, id, real, from);
         if (!name || name === from) return [];
         taken.add({ id, name });
         return [{ id, from, name }];

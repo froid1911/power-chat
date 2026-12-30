@@ -83,5 +83,27 @@ export function nameKey(name: string): string {
   return letters || plain.replace(/\s/g, "");
 }
 
+/**
+ * {@link nameKey} without case in every alphabet: that one keeps "Мария" and
+ * "мария" apart, and has to, because the reducers read old documents by it.
+ */
+export const caselessKey = (name: string): string =>
+  nameKey(name.toLowerCase());
+
+/**
+ * Tells whether another's name counts as the same as this one. `own` is what
+ * its holder is called already: two who differed by case before keep theirs.
+ */
+export function sameNameAs(
+  name: string,
+  own?: string,
+): (other: string) => boolean {
+  const key = nameKey(name);
+  const caseless = name === own ? null : caselessKey(name);
+  return (other) =>
+    nameKey(other) === key ||
+    (caseless !== null && caselessKey(other) === caseless);
+}
+
 /** Names @mentions use for everyone, which no member can take. */
 export const RESERVED_NAME_KEYS = new Set(["everyone", "here"]);

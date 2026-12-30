@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import type { ServerState } from "../permissions.js";
+import { checkedName } from "../webhook-input.js";
+import { checkedAction } from "./manage-rules.js";
+import { nameRefusal } from "./naming.js";
+
+const people = (...names: string[]) =>
+  ({
+    members: names.map((name, i) => ({ id: `guest-${i + 1}`, name })),
+  }) as unknown as ServerState;
+
+describe("a name that differs from another only by case", () => {
+  it("is taken, in any alphabet", () => {
+    const state = people("Мария");
+    expect(nameRefusal(state, "guest-9", "мария")).toContain("already taken");
+    expect(nameRefusal(state, "guest-1", "мария")).toBeUndefined();
+    expect(nameRefusal(state, "guest-9", "Марина")).toBeUndefined();
+  });
+  it("stays with whoever had it before", () => {
+    const state = people("Мария", "мария");
+    expect(nameRefusal(state, "guest-2", "мария")).toBeUndefined();
+    expect(nameRefusal(state, "guest-2", "МАРИЯ")).toContain("already taken");
+  });
+  it("is taken also where a member is changed by hand", () => {
+    const state = { ...people("Мария", "Ada"), roles: [], channels: [] };
+    const rename = (name: string) =>
+      checkedAction(state as never, "guest-2", "UPDATE_MEMBER", {
+        id: "guest-2",
+        name,
+      });
+    expect(() => rename("мария")).toThrow("already taken");
+    expect(rename("ADA")).toMatchObject({ input: { name: "ADA" } });
+  });
+  it("is none for a bot or a webhook, but one keeps what it has", () => {
+    const { members } = people("Мария");
+    expect(() => checkedName("мария", members, [])).toThrow("is called");
+    expect(() => checkedName("мария", [], ["Мария"])).toThrow("was called");
+    expect(checkedName("мария", members, [], "webhook", "мария")).toBe("мария");
+  });
+});

@@ -6,6 +6,7 @@
 import {
   nameKey,
   RESERVED_NAME_KEYS,
+  sameNameAs,
 } from "../../../document-models/chat-server/v2/names.js";
 
 type Member = { id: string; name: string };
@@ -19,21 +20,23 @@ export function shortWallet(id: string): string | null {
 
 /**
  * Why `selfId` can't take `name` among these members, or null when it is
- * free for them. A member may always keep or restyle their own name.
+ * free for them. A member may always keep or restyle their own name, and a
+ * webhook, which is no member, says what its `own` is.
  */
 export function nameProblem(
   members: readonly Member[],
   selfId: string | null | undefined,
   name: string,
+  own = members.find(({ id }) => id === selfId)?.name,
 ): string | null {
   const trimmed = name.trim();
   if (!trimmed) return null;
-  const key = nameKey(trimmed);
-  if (RESERVED_NAME_KEYS.has(key)) {
+  if (RESERVED_NAME_KEYS.has(nameKey(trimmed))) {
     return `“${trimmed}” is reserved for @mentions.`;
   }
+  const isSame = sameNameAs(trimmed, own);
   const holder = members.find(
-    (member) => member.id !== selfId && nameKey(member.name) === key,
+    (member) => member.id !== selfId && isSame(member.name),
   );
   if (!holder) return null;
   const wallet = shortWallet(holder.id);

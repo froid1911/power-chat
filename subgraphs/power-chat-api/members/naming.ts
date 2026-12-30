@@ -3,6 +3,7 @@ import { GraphQLError } from "graphql";
 import {
   nameKey,
   RESERVED_NAME_KEYS,
+  sameNameAs,
 } from "../../../document-models/chat-server/v2/names.js";
 import type { ServerState } from "../permissions.js";
 
@@ -24,12 +25,13 @@ export function nameRefusal(
   name: string,
 ): string | undefined {
   if (!name) return undefined;
-  const key = nameKey(name);
-  if (RESERVED_NAME_KEYS.has(key)) {
+  if (RESERVED_NAME_KEYS.has(nameKey(name))) {
     return `“${name}” is reserved for @mentions. Pick another name.`;
   }
+  const own = state.members.find(({ id }) => id === memberId)?.name;
+  const isSame = sameNameAs(name, own);
   const holder = state.members.find(
-    (member) => member.id !== memberId && nameKey(member.name) === key,
+    (member) => member.id !== memberId && isSame(member.name),
   );
   return holder
     ? `“${name}” is already taken in this server by ${shortMemberId(holder.id)}. Pick another name.`

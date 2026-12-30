@@ -71,6 +71,16 @@ describe("Chat Server v2 member names", () => {
     expect(lastError(document)).toBe("The name “F r a n k” is taken.");
   });
 
+  it("still takes the names that older documents hold", () => {
+    const document = apply(
+      utils.createDocument(),
+      actions.addMember({ id: "a", name: "Мария", joinedAt: JOINED }),
+      actions.addMember({ id: "b", name: "мария", joinedAt: JOINED }),
+    );
+    expect(lastError(document)).toBeUndefined();
+    expect(names(document)).toStrictEqual(["Мария", "мария"]);
+  });
+
   it("lets a member keep or restyle their own name", () => {
     const document = apply(
       withFrank(),

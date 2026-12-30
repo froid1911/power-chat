@@ -532,7 +532,9 @@ export class Outgoing {
         checkedChannels(input.channelIds, state, actor);
       const way = this.newWay(before, input, reached);
       const change = {
-        ...(given(name) && { name: await this.checkedName(name, by) }),
+        ...(given(name) && {
+          name: await this.checkedName(name, by, before.name),
+        }),
         ...(given(word) && { word: await this.checkedWord(word, by, others) }),
         ...(color !== undefined && { color: checkedColor(color) }),
         ...face,
@@ -902,9 +904,13 @@ export class Outgoing {
     );
   }
 
-  private async checkedName(name: string, { serverId, state }: OutgoingBy) {
+  private async checkedName(
+    name: string,
+    { serverId, state }: OutgoingBy,
+    own?: string,
+  ) {
     const former = await this.deps.formerNames(serverId, state);
-    return checkedName(name, state.members, former);
+    return checkedName(name, state.members, former, undefined, own);
   }
 
   private async checkedWord(

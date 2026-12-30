@@ -263,7 +263,7 @@ Pins are kept in the API's own table `pins` (`power-chat-pins`): which message, 
 
 Two members of a server can't have the same name. Names are compared the way @mentions read them: without case, spaces or punctuation, with full-width forms and look-alike Cyrillic and Greek letters read as the Latin ones, so "Frank", "frank", "F r a n k" and "Frаnk" (with a Cyrillic а) are one name. "everyone" and "here" are reserved for @mentions. The first member to take a name keeps it; someone choosing it in the chat sees "That name is taken in this server by Frank (0x9273…f1c5)" as they type, and can't save it. Each member in the list shows their wallet address, or "guest", so people can check who is who.
 
-The Chat Server model enforces this from version 2, so a member can't take another's name by writing to the document directly either. The API moves a server to version 2 the next time someone joins it or changes it; the upgrade keeps everything, including names two members already shared, until one of them changes theirs. Messages always show the author's name from the server, never one the app sends.
+The Chat Server model enforces this from version 2, so a member can't take another's name by writing to the document directly either. The API moves a server to version 2 the next time someone joins it or changes it; the upgrade keeps everything, including names two members already shared, until one of them changes theirs. The model still tells some Cyrillic and Greek names apart by case, as older documents hold them; the API and the app don't. Messages always show the author's name from the server, never one the app sends.
 
 ## Names and pictures from Renown
 

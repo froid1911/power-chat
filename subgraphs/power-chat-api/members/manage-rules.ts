@@ -13,6 +13,7 @@ import {
   type Permission,
   type ServerState,
 } from "../permissions.js";
+import { nameRefusal } from "./naming.js";
 
 /** Actions that change who is on a channel's access list. */
 export const CHANNEL_ACCESS_TYPES = new Set([
@@ -216,6 +217,12 @@ export function checkedAction(
   assertNoEscalation(state, actor, type, input);
   assertMayActOn(state, actor, type, input);
   assertNotOfABot(type, input);
+  if (type === "UPDATE_MEMBER" && typeof input.name === "string") {
+    const refusal = nameRefusal(state, String(input.id), input.name.trim());
+    if (refusal) {
+      throw new GraphQLError(refusal, { extensions: { code: "NAME_TAKEN" } });
+    }
+  }
   const creatorName = type
     .toLowerCase()
     .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());

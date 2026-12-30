@@ -137,7 +137,7 @@ export function OutgoingForm({
   const kept = !!webhook?.hasSecret && !drops;
 
   const badName = name.trim()
-    ? nameProblem(state.members, null, name)
+    ? nameProblem(state.members, null, name, webhook?.name)
     : "Give it a name.";
   const otherWords = webhooks.filter((other) => other.id !== webhook?.id);
   const badWord = wordProblem(word, state, otherWords);

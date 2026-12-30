@@ -87,6 +87,11 @@ describe("the name shown in a server", () => {
         `${name} (aaaa)`,
       ),
   );
+  it("doesn't let case tell two names apart, in any alphabet", () => {
+    const state = members([OTHER, "Мария"]);
+    expect(shownName(state, FRANK, "мария")).toBe("мария (aaaa)");
+    expect(shownName(state, OTHER, "мария")).toBe("мария");
+  });
   it("takes a longer piece when that is taken too", () => {
     const state = members([OTHER, "Frank"], ["guest-1", "Frank aaaa"]);
     expect(shownName(state, FRANK, "Frank")).toBe("Frank (11aaaa)");

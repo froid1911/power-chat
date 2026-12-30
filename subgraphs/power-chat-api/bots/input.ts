@@ -62,7 +62,8 @@ export function checkedBot(
   const formerNames = [...former]
     .filter(([id]) => id !== memberId)
     .flatMap(([, names]) => names);
-  const name = checkedName(input.name, others, formerNames, "bot");
+  const own = members.find(({ id }) => id === memberId)?.name;
+  const name = checkedName(input.name, others, formerNames, "bot", own);
   const purpose = line(input.purpose);
   if (purpose.length > MAX_PURPOSE) {
     throw refused(

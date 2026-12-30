@@ -135,6 +135,21 @@ describe("names from Renown in a server", () => {
     expect(former.get(BOB)).toEqual(["Bobby"]);
   });
 
+  it("stay with two who had them before case stopped counting", async () => {
+    const renown = {
+      says: { [ANN]: { name: "Мария" }, [BOB]: { name: "мария" } },
+    };
+    const { host, names, execute } = await setUp(
+      [
+        [ANN, "Мария"],
+        [BOB, "мария"],
+      ],
+      renown,
+    );
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["Мария", "мария"]);
+    expect(execute).not.toHaveBeenCalled();
+  });
   it("aren't inherited from someone who is still here, but come back to them", async () => {
     const says: Record<string, { name: string }> = {
       [ANN]: { name: "Ann" },

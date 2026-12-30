@@ -20,6 +20,31 @@ describe("display names in a server", () => {
     expect(nameProblem(members, "guest-ab12", "NOVA")).toBeNull();
   });
 
+  it("doesn't let case tell two names apart, in any alphabet", () => {
+    const here = [
+      { id: "guest-1", name: "Мария" },
+      { id: "guest-2", name: "Νίκος" },
+    ];
+    for (const name of ["мария", "МАРИЯ", "Мария"])
+      expect(nameProblem(here, "guest-me", name)).toBe(
+        `“${name}” is taken in this server by Мария.`,
+      );
+    expect(nameProblem(here, "guest-me", "νίκος")).not.toBeNull();
+    expect(nameProblem(here, "guest-me", "Марина")).toBeNull();
+    // A small Greek ν looks like v, but Vick isn't Nick.
+    const nick = [{ id: "guest-1", name: "Nick" }];
+    expect(nameProblem(nick, "guest-me", "Vick")).toBeNull();
+  });
+
+  it("leaves two who share a name from before theirs", () => {
+    const both = [
+      { id: "guest-1", name: "Мария" },
+      { id: "guest-2", name: "мария" },
+    ];
+    expect(nameProblem(both, "guest-2", "мария")).toBeNull();
+    expect(nameProblem(both, "guest-2", "МАРИЯ")).not.toBeNull();
+  });
+
   it("frees a name nobody holds, and leaves a blank name to the form", () => {
     expect(nameProblem(members, "guest-me", "Ada")).toBeNull();
     expect(nameProblem(members, "guest-me", "  ")).toBeNull();

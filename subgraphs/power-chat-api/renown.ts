@@ -4,6 +4,7 @@
  * for nothing.
  */
 import {
+  caselessKey,
   nameKey,
   RESERVED_NAME_KEYS,
 } from "../../document-models/chat-server/v2/names.js";
@@ -95,22 +96,34 @@ type Names = { members: ReadonlyArray<Named> };
 /** Whose the names of a server are. Those that look alike count as one. */
 export class TakenNames {
   private readonly owners = new Map<string, Set<string>>();
+  private readonly caseless = new Map<string, Set<string>>();
 
   constructor(people: Iterable<Named>) {
     for (const person of people) this.add(person);
   }
 
   add({ id, name }: Named): void {
-    const key = nameKey(name);
-    const owners = this.owners.get(key);
-    if (owners) owners.add(id);
-    else this.owners.set(key, new Set([id]));
+    for (const [all, key] of [
+      [this.owners, nameKey(name)],
+      [this.caseless, caselessKey(name)],
+    ] as const) {
+      const owners = all.get(key);
+      if (owners) owners.add(id);
+      else all.set(key, new Set([id]));
+    }
   }
 
-  /** Whether it is someone else's than `id`'s. */
-  has(name: string, id: string): boolean {
-    const owners = this.owners.get(nameKey(name));
-    return !!owners && (owners.size > 1 || !owners.has(id));
+  /**
+   * Whether it is someone else's than `id`'s. Whoever has it already, as
+   * `own`, keeps it from one who differs by case alone.
+   */
+  has(name: string, id: string, own?: string): boolean {
+    const isOthers = (owners?: Set<string>) =>
+      !!owners && (owners.size > 1 || !owners.has(id));
+    return (
+      isOthers(this.owners.get(nameKey(name))) ||
+      (name !== own && isOthers(this.caseless.get(caselessKey(name))))
+    );
   }
 }
 
@@ -132,6 +145,7 @@ export function shownName(
     new TakenNames([...state.members, ...earlier]),
     address,
     name,
+    state.members.find(({ id }) => id === address)?.name,
   );
 }
 
@@ -140,8 +154,10 @@ export function freeName(
   taken: TakenNames,
   address: string,
   name: string,
+  /** What they are called now. */
+  own?: string,
 ): string {
-  if (!taken.has(name, address)) return name;
+  if (!taken.has(name, address, own)) return name;
   for (let length = 4; length < 40; length += 2) {
     const mark = ` (${address.slice(-length)})`;
     const marked =

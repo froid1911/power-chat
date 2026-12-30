@@ -122,7 +122,7 @@ export function WebhookForm({
   const keeps = !!webhook?.hasSecret && webhook.signature === signature;
   /** It may be left out: it is set already, or its service makes it later. */
   const optional = keeps || !!sender.later;
-  const takenName = nameProblem(state.members, null, name);
+  const takenName = nameProblem(state.members, null, name, webhook?.name);
   const badSecret =
     sender.secret === null || (!secret && optional)
       ? null
