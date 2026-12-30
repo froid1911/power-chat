@@ -81,6 +81,27 @@ it("isn't thrown off by a format that makes no sense", () => {
   expect(shown(0.5, "# ?/?")).toBe("0.5");
 });
 
+it("fills several groups of digits from the right", () => {
+  expect(shown(21340001, "00000-0000")).toBe("02134-0001");
+  expect(shown(12345678, "000\\-00\\-0000")).toBe("012-34-5678");
+  const phone = "[<=9999999]###\\-####;\\(###\\)\\ ###\\-####";
+  expect(shown(5551234, phone)).toBe("555-1234");
+  expect(shown(2125551234, phone)).toBe("(212) 555-1234");
+  expect(shown(612345678, '0#" "##" "##" "##" "##')).toBe("06 12 34 56 78");
+  // The first group has what is too much for the others.
+  expect(shown(1234567, "00-00")).toBe("12345-67");
+  expect(shown(1234567.5, "# ##0.00")).toBe("1234 567.50");
+  expect(shown(1234567.5, "# ##0.00", 164, "de-DE")).toBe("1234 567,50");
+  expect(shown(-1234, "0-00")).toBe("-12-34");
+  expect(shown(1230, "00\\:00")).toBe("12:30");
+  expect(shown(202600012, '0000"/"00000')).toBe("2026/00012");
+});
+
+it("still shows fractions as decimals", () => {
+  for (const code of ["# ?/?", "# ??/??", "?/?", "# ?/8", "# ??/100"])
+    expect(shown(1234.5, code), code).toBe("1234.5");
+});
+
 it("counts hundredths only for a sign that isn't a text", () => {
   expect(shown(12, '0"%"')).toBe("12%");
   expect(shown(12, "0\\%")).toBe("12%");

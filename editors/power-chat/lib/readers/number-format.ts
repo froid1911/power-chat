@@ -26,6 +26,8 @@ type Token =
       literal: string;
       /** It makes hundredths of the value, which one in quotes doesn't. */
       percent?: true;
+      /** It makes a fraction, which one in quotes doesn't. */
+      fraction?: true;
     }
   | { code: string };
 
@@ -53,6 +55,7 @@ const DATES: Kind[] = [
 const NUMBERS: Kind[] = [
   ...COMMON,
   [/%/y, ([literal]) => ({ literal, percent: true })],
+  [/\//y, ([literal]) => ({ literal, fraction: true })],
   [
     /(?:[0#?][0#?,]*(?:\.[0#?]*,*)?|\.[0#?]+)(?:e[+-]?[0#?]+)?/iy,
     ([code]) => ({ code }),
@@ -256,20 +259,30 @@ function numberShow(tokens: Token[], locale?: string): Show {
     (token) => "code" in token && token.code !== "general",
   );
   const general = plainNumber(locale);
-  const around = (shown: string, from: number) =>
+  const filled = (parts: string[]) =>
     tokens
       .map((token, i) =>
-        "literal" in token ? token.literal : i === from ? shown : "",
+        "literal" in token ? token.literal : (parts[i] ?? ""),
       )
       .join("");
+  const around = (shown: string, from: number) => {
+    const parts: string[] = [];
+    parts[from] = shown;
+    return filled(parts);
+  };
   if (at === -1) {
     const own = tokens.findIndex((token) => "code" in token);
     return (value) => around(own === -1 ? "" : general(value), own);
   }
-  const { code } = tokens[at] as { code: string };
+  const codes = tokens.flatMap((token) => ("code" in token ? token.code : []));
   // Fractions, such as `# ?/?`, are shown as decimals.
-  const rest = tokens.filter((token, i) => i !== at && "code" in token);
-  if (rest.length > 0) return general;
+  if (
+    codes.length > 1 &&
+    (tokens.some((token) => "literal" in token && token.fraction) ||
+      !/^[0#? ]+(?:\.[0#?]*)?$/.test(codes.join(" ")))
+  )
+    return general;
+  const code = codes.join("");
   const [digits, power] = code.split(/E/i);
   const [whole, decimals = ""] = digits.split(".");
   const percent = tokens.filter(
@@ -290,8 +303,27 @@ function numberShow(tokens: Token[], locale?: string): Show {
         at,
       );
   }
+  // Groups, as in `000-00-0000`, fill from the right. The first has what is left.
+  const laid = (shown: string): string => {
+    const parts: string[] = [];
+    const point = shown.search(/\P{Nd}/u);
+    let from = point === -1 ? shown.length : point;
+    let to = shown.length;
+    for (let i = tokens.length - 1; i > at; i--) {
+      const token = tokens[i];
+      if (!("code" in token)) continue;
+      from = Math.max(0, from - token.code.split(".")[0].length);
+      parts[i] = shown.slice(from, to);
+      to = from;
+    }
+    parts[at] = shown.slice(0, to);
+    return filled(parts);
+  };
   const format = new Intl.NumberFormat(locale, {
-    minimumIntegerDigits: Math.min(21, Math.max(1, count(whole, /0/g))),
+    minimumIntegerDigits: Math.min(
+      21,
+      Math.max(1, count(whole.slice(whole.search(/0|$/)), /[0#?]/g)),
+    ),
     minimumFractionDigits: Math.min(20, count(decimals, /0/g)),
     maximumFractionDigits: Math.min(20, count(decimals, /[0#?]/g)),
     useGrouping: /[0#?],[0#?]/.test(whole),
@@ -302,9 +334,9 @@ function numberShow(tokens: Token[], locale?: string): Show {
     const scaled = exact(value * 100 ** percent) / 1000 ** thousands;
     // As text it is rounded as on paper: 1.005 is 1.01, though it is stored as a bit less.
     const shown = format.format(String(exact(scaled)) as `${number}`);
-    if (!bare) return around(shown, at);
+    if (!bare) return laid(shown);
     const left = shown.replace(/^0(?!\d)/, "");
-    return around(/\d/.test(left) ? left : "", at);
+    return laid(/\d/.test(left) ? left : "");
   };
 }
 
