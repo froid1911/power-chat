@@ -2086,13 +2086,13 @@ export class Engine {
           const change = { result_id: said.messageId };
           const db = await this.deps.db();
           await changeTask(db, task.id, change, { states: ["FAILED"] });
-          this.tasks.tell(task.id, true);
         }
       }
     } catch (error) {
       this.deps.warn(`a task's end wasn't told: ${reasonOf(error)}`);
     }
     await this.closeRun(run, outcome);
+    this.tasks.tell(task.id, true);
   }
 
   /** Posts for a bot, if it still may: the last look before anyone sees it. */
@@ -2316,6 +2316,8 @@ export class Engine {
     this.long.forget(id);
     const run = job?.row ?? (await runById(await this.deps.db(), id));
     if (run) await this.closeRun(run, { result: "STOPPED", reason });
+    // Once more: its card can take longer than whoever reads the list waits.
+    this.tasks.tell(id, true);
     return true;
   }
 

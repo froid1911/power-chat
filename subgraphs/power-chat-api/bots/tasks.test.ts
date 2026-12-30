@@ -787,6 +787,36 @@ describe("the end of a task", () => {
     }
   });
 
+  it("is told once it is written down, however long its card takes", async () => {
+    const ways: Array<(w: Awaited<ReturnType<typeof begun>>) => unknown> = [
+      async (w) => w.bots.stopRun(w.by("cleo"), (await w.task()).id),
+      async (w) => {
+        w.pass(3 * DAY + 60_000);
+        await w.bots.tend();
+      },
+    ];
+    for (const end of ways) {
+      const w = await begun([START_TASK, ASK]);
+      await w.bots.settled();
+      const seen: Array<Promise<string>> = [];
+      w.deps.tellTask = ({ state }) => {
+        if (state !== "ASKING") seen.push(w.result());
+      };
+      const { edit } = w.deps;
+      w.deps.edit = async (id, content) => {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return edit(id, content);
+      };
+      await end(w);
+      await w.bots.settled();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const results = await Promise.all(seen);
+      expect(results.at(-1)).toBe(await w.result());
+      expect(results.at(-1)).not.toBe("RUNNING");
+      await w.close();
+    }
+  });
+
   it("comes with whatever takes the bot or the asker away", async () => {
     const ways: Array<(w: Awaited<ReturnType<typeof begun>>) => unknown> = [
       (w) => w.bots.pause(w.by("ann"), w.id, true),
