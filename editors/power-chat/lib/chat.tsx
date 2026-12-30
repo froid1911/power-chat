@@ -1355,11 +1355,17 @@ export function useStats(
   const { api, serverId } = useChat();
   const [stats, setStats] = useState<ChatStats | null>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const open = useRef(channelId);
+  useLayoutEffect(() => {
+    open.current = channelId;
+  }, [channelId]);
 
   const refresh = useCallback(() => {
     api
       .stats(serverId, channelId ?? undefined)
-      .then(setStats)
+      .then((now) => {
+        if (open.current === channelId) setStats(now);
+      })
       .catch(() => undefined);
   }, [api, serverId, channelId]);
 
@@ -1369,7 +1375,11 @@ export function useStats(
     const timer = setInterval(() => {
       if (!document.hidden) refresh();
     }, intervalMs);
-    return () => clearInterval(timer);
+    return () => {
+      clearInterval(timer);
+      if (pending.current) clearTimeout(pending.current);
+      pending.current = null;
+    };
   }, [refresh, intervalMs, wanted]);
 
   useChatEvents((event) => {

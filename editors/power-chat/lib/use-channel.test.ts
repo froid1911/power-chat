@@ -264,3 +264,29 @@ it("changes a message only where it shows", async () => {
   chat.channel().replace(said(10, { content: "Hello" }));
   expect(chat.ids()).toEqual(["m20"]);
 });
+
+it("keeps the numbers of a channel that was left out of the next one", async () => {
+  const of = (channelId: string) =>
+    ({ channels: [{ channelId }] }) as unknown as ChatStats;
+  const slow = answer<ChatStats>();
+  stats.mockImplementation((_server, channel) => Promise.resolve(of(channel)));
+  stats.mockReturnValueOnce(slow.promise);
+  let shown: ChatStats | null = null;
+  const view = draw(
+    ({ channelId }: { channelId: string }) => {
+      shown = useStats(channelId, 60_000).stats;
+      return null;
+    },
+    { channelId: id },
+  );
+  hear("MESSAGE_CREATED", said(20));
+  view.change({ channelId: "next" });
+  await soon();
+  expect(shown).toEqual(of("next"));
+  slow.give(of(id));
+  await soon();
+  expect(shown).toEqual(of("next"));
+  // Nor is it asked for any more.
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(stats.mock.calls.map(([, channel]) => channel)).toEqual([id, "next"]);
+});
