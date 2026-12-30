@@ -8,6 +8,7 @@ import {
   deleteRecording,
   recordingById,
   startRecording,
+  tryAgain,
 } from "./recording.js";
 import {
   RECORDING_NAMESPACE,
@@ -354,6 +355,81 @@ describe("a meeting on its way to the vault", () => {
     time += LATE_MS + 1;
     expect(await shown()).toBe("LATE");
   });
+});
+
+describe("a meeting whose missing text is tried again", () => {
+  /** Takes some of the text away, until the function it gives puts it back. */
+  const without = async (id: string, users: string[]) => {
+    const mine = db
+      .deleteFrom("recording_lines")
+      .where("recording_id", "=", id)
+      .where("user_id", "in", users);
+    const lost = await mine.returningAll().execute();
+    await db
+      .updateTable("recording_files")
+      .set({ state: "LOST" })
+      .where("recording_id", "=", id)
+      .where("user_id", "in", users)
+      .execute();
+    return async () => {
+      await db.insertInto("recording_lines").values(lost).execute();
+      await db
+        .updateTable("recordings")
+        .set({ state: "READY" })
+        .where("id", "=", id)
+        .execute();
+    };
+  };
+
+  it("waits for that text, and goes there whole", async () => {
+    await on();
+    const one = await meeting({ state: "INCOMPLETE" });
+    const found = await without(one.id, [BOB]);
+    await sendToVault(db, one, ANN);
+    await tend();
+    expect((await textForVault(deps, one.id, ANN))?.content).toContain(
+      "couldn't be written down",
+    );
+    expect(await tryAgain(db, one.id, time)).toBe(true);
+    expect(await meetingsFor(deps, ANN)).toEqual([]);
+    expect(await textForVault(deps, one.id, ANN)).toBeNull();
+    await tend();
+    expect(await state(one.id)).toBe("ASKED");
+    expect(summarize).toHaveBeenCalledTimes(1);
+    await found();
+    await tend();
+    expect(summarize).toHaveBeenCalledTimes(2);
+    const text = await textForVault(deps, one.id, ANN);
+    expect(text?.content).toContain("Yes, let's.");
+    expect(text?.content).not.toContain("couldn't be written down");
+    expect(await meetingsFor(deps, ANN)).toHaveLength(1);
+  });
+
+  it.each([
+    ["by itself from a room open to all", false, "TOLD"],
+    ["with the button from a private one", true, "HAND"],
+  ] as const)(
+    "goes there though it was empty before: %s",
+    async (_, isPrivate, shown) => {
+      await on();
+      const one = await meeting({ state: "INCOMPLETE", private: isPrivate });
+      const found = await without(one.id, [ANN, BOB]);
+      await sendToVault(db, one, ANN);
+      await tend();
+      expect(await state(one.id)).toBe("EMPTY");
+      await tryAgain(db, one.id, time);
+      await found();
+      const now = (await recordingById(db, one.id))!;
+      expect(shownState((await sendOf(db, one.id))!, now, true, time)).toBe(
+        shown,
+      );
+      if (isPrivate) expect(await sendToVault(db, now, ANN)).toBeNull();
+      await tend();
+      expect((await textForVault(deps, one.id, ANN))?.content).toContain(
+        "Yes, let's.",
+      );
+    },
+  );
 });
 
 describe("the text for the vault", () => {

@@ -220,8 +220,9 @@ async function forget(
 
 /**
  * What isn't in the knowledge vault yet doesn't go there with these words, nor
- * with a summary that may repeat them. A copy that is there stays: a document
- * keeps its history, so changing it wouldn't take the words out.
+ * with a summary that may repeat them or lacks what is still to come. A copy
+ * that is there stays: a document keeps its history, so changing it wouldn't
+ * take the words out.
  */
 async function forgetForVault(
   db: RecordingStore,
@@ -331,6 +332,14 @@ export async function tryAgain(
     })
     .where("id", "=", id)
     .where("state", "=", "INCOMPLETE")
+    .execute();
+  // After that, so that whoever sees the new round also sees that it waits.
+  await forgetForVault(db, id, false);
+  await db
+    .updateTable("meeting_sends")
+    .set({ state: "TOLD" })
+    .where("recording_id", "=", id)
+    .where("state", "=", "EMPTY")
     .execute();
   return true;
 }

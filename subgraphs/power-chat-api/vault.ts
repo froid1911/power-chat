@@ -263,6 +263,8 @@ async function prepare(
   recording: RecordingRow,
 ): Promise<boolean> {
   const { db, now } = deps;
+  // Its missing text is tried again: it goes there with it.
+  if (recording.state === "TRANSCRIBING") return false;
   if (send.next_try && Date.parse(send.next_try) > now()) return true;
   const { spoken } = await saidIn(deps, recording);
   if (spoken.length === 0) {
@@ -455,6 +457,7 @@ export async function textForVault(
     sendOf(db, recordingId),
   ]);
   if (!recording || send?.state !== "READY") return null;
+  if (recording.state === "TRANSCRIBING") return null;
   const vault = await vaultOf(db, recording.server_id);
   if (vault?.drive_id !== send.drive_id || vault.set_by !== userId) return null;
   if (!(await mayChoose(vault))) return null;
