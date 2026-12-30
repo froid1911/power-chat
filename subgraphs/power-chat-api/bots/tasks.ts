@@ -6,6 +6,7 @@
  * app that asks for the room because of it finds everything.
  */
 import { createHash, randomUUID } from "node:crypto";
+import { MAX_MESSAGE_LENGTH } from "../../../document-models/message-bucket/v1/modules/messages.js";
 import type { AttachmentDto } from "../attachments.js";
 import type { Between } from "../bot-ai/types.js";
 import { can, type ServerState } from "../permissions.js";
@@ -44,6 +45,7 @@ import {
 /** How long a server surely has a task that it works on. */
 export const HELD_MS = 60_000;
 const MOST_ADDED = 20;
+/** In the room's own form. A reply to the card is as long as any message. */
 export const MOST_SAID = 1_000;
 /** The same words again so soon are a second click. */
 const SAME_AGAIN_MS = 10_000;
@@ -272,7 +274,7 @@ export class Tasks {
     const db = await this.deps.db();
     // Its id is made of the question's, so there is only ever one.
     const id = answerEntryOf(askId);
-    const said = text.slice(0, MOST_SAID);
+    const said = text.slice(0, MAX_MESSAGE_LENGTH);
     const entry = { id, kind: "ANSWERED", text: said, taken: false } as const;
     const ask_id = askId;
     if (!(await addEntry(db, this.entry(task, person, { ...entry, ask_id })))) {
@@ -297,7 +299,7 @@ export class Tasks {
     about: string,
   ): Promise<boolean> {
     const db = await this.deps.db();
-    const said = text.slice(0, MOST_SAID);
+    const said = text.slice(0, MAX_MESSAGE_LENGTH);
     const ids = [addedIdOf(taskId, about)];
     if (askId !== null) ids.push(answerEntryOf(askId));
     for (const entry of (await entriesById(db, ids)).values()) {
@@ -342,7 +344,7 @@ export class Tasks {
       const added = (await entriesOf(db, taskId)).filter(
         ({ kind }) => kind === "ADDED",
       );
-      const said = text.slice(0, MOST_SAID);
+      const said = text.slice(0, MAX_MESSAGE_LENGTH);
       const again = this.deps.now() - SAME_AGAIN_MS;
       const isAgain = added.some(
         (one) =>

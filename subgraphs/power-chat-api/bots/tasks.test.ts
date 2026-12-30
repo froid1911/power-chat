@@ -680,6 +680,27 @@ describe("a question to a person", () => {
 });
 
 describe("what people add", () => {
+  it("is heard to its end, however long a reply to the card is", async () => {
+    const long = (end: string) => `${"word ".repeat(790)}${end}`;
+    const wait = gate();
+    const w = await begun([START_TASK, wait.move, ASK, "Done"]);
+    await wait.reached;
+    const replyTo = w.posts[0].id;
+    w.post(w.channel, "dan", long("and pounds"), { replyTo });
+    await expect.poll(() => w.entries("ADDED")).toHaveLength(1);
+    wait.open();
+    await w.bots.settled();
+    await w.ask(w.channel, "cleo", long("in euros"), { replyTo });
+    const said = await w.entries();
+    expect(said.find(({ kind }) => kind === "ADDED")?.text).toBe(
+      long("and pounds"),
+    );
+    expect(said.find(({ kind }) => kind === "ANSWERED")?.text).toBe(
+      long("in euros"),
+    );
+    expect(w.ai.heard.join()).toMatch(/and pounds[^]*in euros/);
+  });
+
   it("reaches the AI before its next step", async () => {
     const wait = gate();
     const w = await begun([START_TASK, wait.move, ["next_step"], "Done"]);
