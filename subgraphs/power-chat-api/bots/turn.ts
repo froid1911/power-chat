@@ -126,6 +126,8 @@ export type TurnDeps = {
   };
   /** Keeps a file at once, for a task; null while it is none. */
   keep(): ((file: MadeFile) => Promise<void>) | null;
+  /** The names of the files that a task has already. */
+  kept(): Promise<string[]>;
   /** The bytes of a file that a task made. */
   bytesOfOwn(file: AttachmentDto): Promise<Uint8Array>;
   /** Null when it makes no pictures. */
@@ -920,7 +922,7 @@ export class Turn {
     return { text: "Done." };
   }
 
-  protected sayNothing(args: unknown) {
+  protected async sayNothing(args: unknown) {
     const text = this.of.question?.content ?? this.of.text;
     if (this.jobs.proposals.length + this.changes.length > 0) {
       throw new Error("Say in a sentence what the card under it is for");
@@ -930,8 +932,12 @@ export class Turn {
         "Somebody waits for your answer. Write one, even if it is only that you don't know",
       );
     }
+    const kept = await this.deps.kept();
+    if (this.files.length + this.charts.length + kept.length > 0) {
+      throw new Error("Say in a sentence what it is that you made");
+    }
     this.silent = (textIn(args, "reason") ?? "").slice(0, 200);
-    return Promise.resolve({ text: "", ends: true });
+    return { text: "", ends: true };
   }
 
   private async keep(file: MadeFile): Promise<void> {
@@ -986,10 +992,20 @@ export class Turn {
     if (!askedWith || !this.asking.some((said) => said.includes(askedWith))) {
       throw new Error("Nobody asked for a picture. Answer without one.");
     }
+    const name =
+      fileNamed(textIn(args, "fileName") ?? "").replace(/\.\w{1,5}$/, "") ||
+      "picture";
+    const names = [
+      ...this.files.map(({ fileName }) => fileName),
+      ...(await this.deps.kept()),
+    ].map((fileName) => fileName.toLowerCase());
+    const replaces = Object.values(PICTURE_ENDS).some((end) =>
+      names.includes(`${name}.${end}`.toLowerCase()),
+    );
     if (this.pictures >= MOST_PICTURES) {
       throw new Error(`An answer has at most ${MOST_PICTURES} pictures`);
     }
-    if (this.files.length >= MOST_FILES) {
+    if (!replaces && names.length >= MOST_FILES) {
       throw new Error(`An answer has at most ${MOST_FILES} files`);
     }
     this.pictures += 1;
@@ -1001,11 +1017,7 @@ export class Turn {
     if (made.bytes.length > maxFileBytes()) {
       throw new Error("The picture is too large for this chat");
     }
-    const name = fileNamed(textIn(args, "fileName") ?? "").replace(
-      /\.\w{1,5}$/,
-      "",
-    );
-    const fileName = `${name || "picture"}.${end}`;
+    const fileName = `${name}.${end}`;
     if (blockedFileTypes().includes(end)) {
       throw new Error(`.${end} files can't be sent here`);
     }

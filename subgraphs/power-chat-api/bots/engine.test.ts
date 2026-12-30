@@ -850,6 +850,28 @@ describe("what it posts", () => {
     expect(post?.content).toBe("Well then");
   });
 
+  it("doesn't end without a word about a file or a chart", async () => {
+    const chart = {
+      kind: "COLUMNS",
+      title: "Sales",
+      labels: ["May", "June"],
+      series: [{ name: "", values: [4, 5] }],
+    };
+    for (const [name, args] of [
+      ["make_file", { fileName: "list.csv", content: "a,b" }],
+      ["make_chart", chart],
+    ] as const) {
+      const { post } = await answer("Here", async ({ call }) => {
+        await call(name, args);
+        await call("react", { emoji: "👍" });
+        await expect(call("say_nothing", { reason: "done" })).rejects.toThrow(
+          "Say in a sentence",
+        );
+      });
+      expect(post?.content).toMatch(/^Here/);
+    }
+  });
+
   it("reads as many messages as ever when the number is left empty", async () => {
     const all = await standIn();
     await all.make();

@@ -86,6 +86,7 @@ function depsFor(deps: HeldDeps, channelId: string): TurnDeps {
       stands: () => Promise.resolve(new Map()),
     },
     keep: () => null,
+    kept: () => Promise.resolve([]),
     bytesOfOwn: none,
     picture: null,
   };

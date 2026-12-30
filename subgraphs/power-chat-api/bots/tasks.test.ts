@@ -273,6 +273,43 @@ describe("a task", () => {
     expect(w.ai.told[1]).toMatch(/up to "[a ]+so far", so write all/);
   });
 
+  it("pays for no picture that it has no room for", async () => {
+    const paint = (fileName: string): Move => [
+      "make_picture",
+      { description: "x", fileName, askedWith: "compare the offers" },
+    ];
+    const files = Array.from({ length: 9 }, (_, at): Move => [
+      "make_file",
+      { fileName: `${at}.csv`, content: "a,b" },
+    ]);
+    const w = await begun([
+      START_TASK,
+      paint("cat"),
+      ...files,
+      paint("dog"),
+      // One that it has can still be painted anew.
+      paint("cat"),
+      "Done",
+    ]);
+    await w.bots.settled();
+    expect(w.ai.told.at(-2)).toContain("at most 10 files");
+    expect(w.ai.told.at(-1)).toContain('"cat.png" goes along');
+    expect(w.posts[1].files).toHaveLength(10);
+  });
+
+  it("doesn't end without a word about the files that it made", async () => {
+    const w = await begun([
+      START_TASK,
+      ["make_file", { fileName: "prices.csv", content: "a,b" }],
+      ["react", { emoji: "👍" }],
+      ["say_nothing", { reason: "done" }],
+      "Here",
+    ]);
+    await w.bots.settled();
+    expect(w.ai.told.at(-1)).toContain("Say in a sentence");
+    expect(w.posts[1].files).toHaveLength(1);
+  });
+
   it("stores files at once, serves them, and sends them along", async () => {
     const wait = gate();
     const w = await begun([

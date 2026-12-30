@@ -1884,6 +1884,10 @@ export class Engine {
                 : Promise.reject(new Error("No picture can be made now"))
           : null,
       keep: () => (job.task ? (file) => this.long.keepFile(job, file) : null),
+      kept: async () => {
+        const files = job.task ? await this.long.filesOf(job.row.id) : [];
+        return files.map(({ fileName }) => fileName);
+      },
       bytesOfOwn: (file) => deps.bytesOfStored(job.row.place_id, file),
     };
   }
