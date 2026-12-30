@@ -228,3 +228,35 @@ it("shows that a longer task is over as soon as that is told", async () => {
   expect(look()).not.toContain("Is at work");
   expect(botRuns).toHaveBeenCalledTimes(2);
 });
+
+it("asks for the jobs once, and again only when something is new", async () => {
+  const botJobs = vi.fn(async () => []);
+  const api = { botJobs };
+  let shown = bot;
+  const look = open(() =>
+    BotJobs({
+      ...{ ...page, bot: shown, api },
+    } as unknown as BotPageProps),
+  );
+  const asked = async () => {
+    look();
+    await settle();
+    look();
+    await settle();
+    return botJobs.mock.calls.length;
+  };
+  expect(await asked()).toBe(1);
+  // The bots were asked for again, and nothing about this one is new.
+  shown = { ...bot, channels: bot.channels.map((one) => ({ ...one })) };
+  expect(await asked()).toBe(1);
+  shown = { ...shown, standing: "PAUSED" };
+  expect(await asked()).toBe(2);
+  shown = { ...shown, channels: [] };
+  expect(await asked()).toBe(3);
+  // Nothing was heard during a break.
+  now.connected = false;
+  await asked();
+  const before = botJobs.mock.calls.length;
+  now.connected = true;
+  expect(await asked()).toBe(before + 1);
+});

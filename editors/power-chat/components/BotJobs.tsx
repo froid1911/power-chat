@@ -37,7 +37,7 @@ type Start = keyof typeof STARTS;
 export function BotJobs(props: BotPageProps) {
   const { state, me, api, serverId, bot, run, busy } = props;
   const { memberId } = bot;
-  const { features } = useChat();
+  const { features, connected } = useChat();
   const hasTriggers = !!features?.botTriggers && features.webhooks;
   /** Strangers start them: only where it is known who set them up. */
   const offersTriggers = hasTriggers && !!features.checksIdentity;
@@ -79,11 +79,15 @@ export function BotJobs(props: BotPageProps) {
       GATHER_MS,
     );
   });
-  // Paused or let work again above, or its channels are others now.
-  const { standing, channels: listed } = bot;
+  // Paused or let work again above, or its channels are others now. After a
+  // break in the stream, something may have changed unheard.
+  const about = JSON.stringify([bot.standing, bot.channels, connected]);
+  const loadedFor = useRef(about);
   useEffect(() => {
+    if (loadedFor.current === about) return;
+    loadedFor.current = about;
     void load().catch(() => undefined);
-  }, [load, standing, listed]);
+  }, [load, about]);
 
   const change = (work: () => Promise<BotJob>, isNew = false) =>
     run(async () => {
