@@ -1,4 +1,5 @@
 /** The conversations somebody is in, as the app lists them. */
+import { RENOWN_ADDRESS } from "../access/addresses.js";
 import type { Callers } from "../access/callers.js";
 import {
   blocksOf,
@@ -84,7 +85,9 @@ export class TalkList {
       ),
     ]);
     const people = this.deps.callers.checksIdentity()
-      ? [...new Set(shown.flatMap((c) => c.participants.map((p) => p.id)))]
+      ? [
+          ...new Set(shown.flatMap((c) => c.participants.map((p) => p.id))),
+        ].filter((id) => RENOWN_ADDRESS.test(id))
       : [];
     void this.deps.names.book.refresh(people).catch(() => undefined);
     return shown.map((c) => ({
