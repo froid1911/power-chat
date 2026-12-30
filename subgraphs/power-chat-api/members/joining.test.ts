@@ -1,8 +1,12 @@
-import { expect, it, vi } from "vitest";
-import { ChatServer } from "../../../document-models/chat-server/index.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  ChatServer,
+  ChatServerV1,
+} from "../../../document-models/chat-server/index.js";
 import { CACHE_KEY } from "../core/cache.js";
 import { Joining } from "./joining.js";
 
+const AT = "2026-12-21T10:00:00.000Z";
 const holder = globalThis as unknown as Record<symbol, unknown>;
 
 /** A drive whose chat is `chat`; Ann opens it, by whatever name. */
@@ -62,4 +66,59 @@ it("leaves every other chat as it is", async () => {
   );
   const { execute } = await open(chat);
   expect(execute).not.toHaveBeenCalled();
+});
+
+describe("someone who shares a name from before names were unique", () => {
+  /** Two called Ada, as version 1 let them be; the second saves a profile. */
+  async function save(userName: string, avatarColor: string) {
+    delete holder[CACHE_KEY];
+    const old = ["one", "two"].reduce(
+      (doc, id) =>
+        ChatServerV1.reducer(
+          doc,
+          ChatServerV1.actions.addMember({ id, name: "Ada", joinedAt: AT }),
+        ),
+      ChatServerV1.utils.createDocument(),
+    );
+    let chat = ChatServer.utils.createDocument({ global: old.state.global });
+    const execute = vi.fn((_id: string, _branch: string, actions: never[]) => {
+      for (const action of actions) chat = ChatServer.reducer(chat, action);
+      const error = chat.operations.global.at(-1)?.error;
+      const actionsDone = [{ kind: error ? "rejected" : "applied" }];
+      const job = { result: { actions: actionsDone } };
+      return Promise.resolve({ readable: Promise.resolve({ job }) });
+    });
+    const joining = new Joining({
+      access: { assertCanUseServer: () => Promise.resolve() },
+      callers: { actor: () => "two", vouched: () => false },
+      names: { nameToJoin: () => Promise.resolve(() => userName) },
+      servers: {
+        loadServer: () =>
+          Promise.resolve({ state: chat.state.global, version: 2 }),
+        upgradeServer: () => Promise.resolve(),
+      },
+      talks: { renameInConversations: () => Promise.resolve() },
+    } as never);
+    await joining
+      .join({ clients: { read: {}, write: { execute } } } as never, {
+        serverId: "s",
+        userId: "two",
+        userName,
+        avatarColor,
+        update: true,
+      })
+      .finally(() => delete holder[CACHE_KEY]);
+    return chat.state.global.members[1];
+  }
+
+  it("can change only their color", async () => {
+    expect(await save("Ada", "#fff")).toMatchObject({
+      name: "Ada",
+      avatarColor: "#fff",
+    });
+  });
+
+  it("can't take another spelling of it", async () => {
+    await expect(save("ADA", "#fff")).rejects.toThrow("already taken");
+  });
 });

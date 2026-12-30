@@ -30,7 +30,7 @@ export function nameProblem(
   own = members.find(({ id }) => id === selfId)?.name,
 ): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return null;
+  if (!trimmed || (selfId && trimmed === own)) return null;
   if (RESERVED_NAME_KEYS.has(nameKey(trimmed))) {
     return `“${trimmed}” is reserved for @mentions.`;
   }

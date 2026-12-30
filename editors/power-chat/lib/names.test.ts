@@ -45,6 +45,17 @@ describe("display names in a server", () => {
     expect(nameProblem(both, "guest-2", "МАРИЯ")).not.toBeNull();
   });
 
+  it("lets two who share the very same name from before keep it", () => {
+    const both = [
+      { id: "guest-1", name: "Ada" },
+      { id: "guest-2", name: "Ada" },
+    ];
+    expect(nameProblem(both, "guest-2", "Ada")).toBeNull();
+    expect(nameProblem(both, "guest-2", "ADA")).not.toBeNull();
+    expect(nameProblem(both, "guest-3", "Ada")).not.toBeNull();
+    expect(nameProblem(both, null, "Ada", "Ada")).not.toBeNull();
+  });
+
   it("frees a name nobody holds, and leaves a blank name to the form", () => {
     expect(nameProblem(members, "guest-me", "Ada")).toBeNull();
     expect(nameProblem(members, "guest-me", "  ")).toBeNull();

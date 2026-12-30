@@ -218,7 +218,12 @@ export class Joining {
       const name = known ? args.userName : nameToJoin(state);
       // Said before writing, with who holds the name; the model refuses
       // it too, should two people take it at once.
-      const refusal = nameRefusal(state, actor, name.trim());
+      // Two may share a name from before names were unique. The model refuses
+      // such a name even to who has it, so an unchanged one isn't sent.
+      const keepsName = known?.name === name;
+      const refusal = keepsName
+        ? undefined
+        : nameRefusal(state, actor, name.trim());
       if (refusal) {
         throw new GraphQLError(refusal, {
           extensions: { code: "NAME_TAKEN" },
@@ -228,7 +233,7 @@ export class Joining {
       const action = isMember(state, actor)
         ? ChatServer.actions.updateMember({
             id: actor,
-            name,
+            name: keepsName ? undefined : name,
             avatarColor: args.avatarColor ?? undefined,
           })
         : ChatServer.actions.addMember({
