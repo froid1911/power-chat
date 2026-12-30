@@ -400,11 +400,18 @@ export function CreateChannelDialog({
   const slug =
     kind === "VOICE"
       ? name.trim()
-      : name
-          .trim()
-          .toLowerCase()
-          .replace(/\s+/g, "-")
-          .replace(/[^\p{L}\p{N}_-]/gu, "");
+      : // Many scripts write vowels as marks on a letter. One without a letter,
+        // as in some emoji, would be a name that nobody sees.
+        (
+          name
+            .normalize("NFC")
+            .trim()
+            // In lower case it would keep its dot, as a mark on the i.
+            .replace(/İ/g, "i")
+            .toLowerCase()
+            .replace(/\s+/g, "-")
+            .match(/[\p{L}\p{N}]\p{M}*|[_-]/gu) ?? []
+        ).join("");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!slug || busy || draft.reading) return;
