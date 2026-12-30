@@ -166,7 +166,7 @@ export function ChannelSidebar({
                   {manage && (
                     <IconButton
                       label={`Create a channel in ${group.name}`}
-                      className="opacity-0 group-hover:opacity-100! focus:opacity-100!"
+                      className="opacity-0 group-hover:opacity-100! focus:opacity-100! pointer-coarse:opacity-100!"
                       onClick={() => onAddChannel(group.id)}
                     >
                       <PlusIcon size={15} />
