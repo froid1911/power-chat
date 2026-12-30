@@ -22,19 +22,40 @@ type ListProps = {
   jobs: readonly BotJob[];
   notify: (text: string) => void;
   onJump: (messageId: string) => void;
-  /** The last job was deleted here, and with it all of this goes. */
-  onLastGone: () => void;
 };
 
-export function ChannelJobs(props: Omit<ListProps, "jobs">) {
+export function ChannelJobs({
+  onLastGone,
+  ...props
+}: Omit<ListProps, "jobs"> & {
+  /** The open list went with its last job, and the focus with it. */
+  onLastGone: () => void;
+}) {
   const { jobs: all } = useJobs();
   const jobs = standingIn(all, props.channelId);
-  return jobs.length > 0 && <JobsButton {...props} jobs={jobs} />;
+  const wasOpen = useRef(false);
+  const isGone = jobs.length === 0;
+  useEffect(() => {
+    if (!isGone || !wasOpen.current) return;
+    wasOpen.current = false;
+    // Whoever is at another place already stays there.
+    if (document.activeElement === document.body) onLastGone();
+  }, [isGone, onLastGone]);
+  return !isGone && <JobsButton {...props} jobs={jobs} wasOpen={wasOpen} />;
 }
 
-function JobsButton(props: ListProps) {
+function JobsButton({
+  wasOpen,
+  ...props
+}: ListProps & {
+  /** Whether the list is open, still known once all of this is gone. */
+  wasOpen: React.RefObject<boolean>;
+}) {
   const { jobs } = props;
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    wasOpen.current = open;
+  }, [open, wasOpen]);
   const button = useRef<HTMLButtonElement>(null);
   const close = useCallback((giveBack = false) => {
     setOpen(false);
@@ -77,7 +98,6 @@ function JobList({
   jobs,
   notify,
   onJump,
-  onLastGone,
   button,
   onClose,
 }: ListProps & {
@@ -179,12 +199,7 @@ function JobList({
               job={job}
               notify={notify}
               onJump={jump}
-              onGone={() => {
-                // Closed meanwhile, the keyboard is elsewhere already.
-                if (!ref.current) return;
-                if (jobs.length > 1) ref.current.focus({ preventScroll: true });
-                else onLastGone();
-              }}
+              onGone={() => ref.current?.focus({ preventScroll: true })}
             />
           ))}
         </ul>

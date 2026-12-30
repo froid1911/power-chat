@@ -26,44 +26,99 @@ vi.mock("../lib/profiles.js", () => ({
   useBotFaces: () => new Map(),
   useNames: () => (_id: string, name: string) => name,
 }));
-vi.stubGlobal("document", new EventTarget());
+const body = {};
+const page = Object.assign(new EventTarget(), { body, activeElement: body });
+vi.stubGlobal("document", page);
 
 const { ChannelJobs } = await import("./JobsButton.js");
 
 afterEach(() => vi.clearAllMocks());
 
-/** Deletes the first of so many jobs, and says what got the focus. */
-async function deleteOneOf(count: number) {
+/** The open list of so many jobs, in a page where one thing has the focus. */
+function listOf(count: number) {
   chat.jobs = Array.from({ length: count }, (_, i) => ({
     ...{ id: `j${i}`, channelId: "general", state: "ON", mayChange: true },
     ...{ title: "Numbers", botId: "bot:1", madeBy: "0x1", madeByName: "Tom" },
   }));
-  const onLastGone = vi.fn();
-  const focus = vi.fn();
-  const open = (all: ReturnType<typeof draw>, name: string) => {
-    const { type, props } = all.find((each) => nameOf(each) === name)!;
-    return draw(type, props, () => ({ focus }));
+  const messages = {};
+  const dialog = { focus: () => (page.activeElement = dialog) };
+  const open = (all: ReturnType<typeof draw>, name: string, at = 0) => {
+    const { type, props } = all.now().filter((each) => nameOf(each) === name)[
+      at
+    ];
+    return draw(type, props, () => dialog);
   };
   const top = draw(ChannelJobs, {
     ...{ channelId: "general", notify: () => undefined },
-    ...{ onJump: () => undefined, onLastGone },
+    ...{ onJump: () => undefined },
+    onLastGone: () => (page.activeElement = messages),
   });
   const button = open(top, "JobsButton");
   const press = button.find(({ type }) => type === "button") as Drawn;
   (press.props.onClick as () => void)();
   const list = open(button, "JobList");
-  focus.mockClear();
-  const entry = open(list, "Entry");
-  const confirm = entry.find((each) => nameOf(each) === "Confirm")!;
-  (confirm.props.onConfirm as () => void)();
-  await vi.waitFor(() => expect(chat.drop).toHaveBeenCalledWith("j0"));
-  return { list: focus.mock.calls.length, chat: onLastGone.mock.calls.length };
+  /** The server has no such job any more, and the app knows. */
+  const drop = (id: string) => {
+    chat.jobs = chat.jobs.filter((job) => (job as { id: string }).id !== id);
+    if (!chat.jobs.length && page.activeElement === dialog)
+      page.activeElement = body;
+    top.now();
+  };
+  chat.drop.mockImplementation(drop);
+  return {
+    ...{ dialog, messages, drop },
+    /** Says yes to the question whether to delete it. */
+    confirm: (at: number) => {
+      const entry = open(list, "Entry", at);
+      const { props } = entry.find((each) => nameOf(each) === "Confirm")!;
+      // The button that was pressed is gone.
+      page.activeElement = body;
+      (props.onConfirm as () => void)();
+    },
+  };
 }
+const dropped = (id: string) =>
+  vi.waitFor(() => expect(chat.drop).toHaveBeenCalledWith(id));
 
 it("goes on in the list while there are others", async () => {
-  expect(await deleteOneOf(2)).toEqual({ list: 1, chat: 0 });
+  const { confirm, dialog } = listOf(2);
+  confirm(0);
+  await dropped("j0");
+  expect(page.activeElement).toBe(dialog);
 });
 
 it("goes on in the chat after the last one, whose list is gone, too", async () => {
-  expect(await deleteOneOf(1)).toEqual({ list: 0, chat: 1 });
+  const { confirm, messages } = listOf(1);
+  confirm(0);
+  await dropped("j0");
+  expect(page.activeElement).toBe(messages);
+});
+
+it("goes on in the chat after two that were deleted at once", async () => {
+  const { confirm, messages } = listOf(2);
+  confirm(0);
+  confirm(1);
+  await dropped("j0");
+  await dropped("j1");
+  expect(page.activeElement).toBe(messages);
+});
+
+it("goes on in the chat where the list is gone before the answer", async () => {
+  const { confirm, drop, messages } = listOf(1);
+  let answer = () => {};
+  chat.deleteBotJob.mockReturnValueOnce(
+    new Promise<void>((done) => (answer = done)),
+  );
+  confirm(0);
+  drop("j0");
+  expect(page.activeElement).toBe(messages);
+  answer();
+});
+
+it("leaves whoever writes meanwhile where they are", () => {
+  const { drop } = listOf(1);
+  const composer = {};
+  page.activeElement = composer;
+  drop("j0");
+  expect(page.activeElement).toBe(composer);
 });
