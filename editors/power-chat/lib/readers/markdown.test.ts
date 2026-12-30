@@ -303,6 +303,17 @@ describe("a cell of a table in HTML", () => {
     ).toEqual([[{ is: "link", to: "https://a.b/", in: ["a"] }], ["b"]]);
   });
 
+  it("begins a line at every kind of block", () => {
+    for (const tag of [
+      ...["aside", "main", "nav", "form", "fieldset", "legend", "search"],
+      ...["hgroup", "dialog", "menu", "section", "blockquote"],
+    ])
+      expect(
+        rowOf(`<td><${tag}>a</${tag}><${tag}>b</${tag}></td><td>c</td>`),
+        tag,
+      ).toEqual([["a", br, "b"], ["c"]]);
+  });
+
   it("takes little time with thousands of lines", () => {
     const start = performance.now();
     for (const piece of ["a<p>", "<b></b><p>", "<li>", "<p> "])

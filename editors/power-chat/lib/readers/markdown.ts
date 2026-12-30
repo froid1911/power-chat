@@ -334,7 +334,7 @@ const alignOf = (value: string | undefined): Align =>
 /** What ends a cell of a table in HTML, and what only begins a line in one. */
 const OF_TABLE = /^(?:table|caption|colgroup|col|thead|tbody|tfoot|tr|td|th)$/;
 const OF_LINES =
-  /^(?:p|div|center|h[1-6]|[uod]l|li|d[td]|pre|hr|blockquote|details|summary|section|article|header|footer|figure|figcaption|address)$/;
+  /^(?:p|div|center|h[1-6]|[uod]l|li|d[td]|pre|hr|blockquote|details|summary|section|article|header|footer|figure|figcaption|address|aside|main|nav|search|hgroup|form|fieldset|legend|dialog|menu)$/;
 
 /** `[!NOTE]` at the start of a quote, as on GitHub. */
 const TONE = /^\[!(note|tip|important|warning|caution)\][ \t]*(?:\n|$)/i;
