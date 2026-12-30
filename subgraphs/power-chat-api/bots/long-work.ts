@@ -494,6 +494,16 @@ export class LongWork {
     return JSON.parse(taskIn(job).memory) as Memory;
   }
 
+  /** What was to be its last request failed, so notes and words get in again. */
+  private async reopen(job: Job): Promise<void> {
+    const row = await this.tasks.change(
+      taskIn(job).id,
+      { door: "OPEN" },
+      { states: ["WORKING"], doors: ["CLOSED"], heldBy: this.tasks.me },
+    );
+    if (row) take(job, row);
+  }
+
   /** Whether it goes on after the AI had trouble. */
   async triesAgain(job: Job, result: AskResult): Promise<boolean> {
     if (result.ok || !job.isKept || job.end || job.shut) return false;
@@ -502,6 +512,7 @@ export class LongWork {
       case "TOO_LONG":
         // The talk got too long: it begins anew with what it noted.
         if (job.anew >= MOST_ANEW) return false;
+        await this.reopen(job);
         job.anew += 1;
         job.talk = null;
         job.turn = null;
@@ -511,6 +522,7 @@ export class LongWork {
       case "BROKEN_OFF":
       case "TIMEOUT": {
         if (job.troubles >= WAITS_MS.length) return false;
+        await this.reopen(job);
         await pause(WAITS_MS[job.troubles], signal);
         job.troubles += 1;
         job.talk = result.state ?? null;

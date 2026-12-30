@@ -1098,6 +1098,19 @@ describe("the end of a task", () => {
     expect(w.posts.at(-1)?.content).toBe("There");
   });
 
+  it("can still note something when its last request is tried again", async () => {
+    const last = async (o: Asked) => {
+      await o.between?.("LAST");
+      return failed("BUSY");
+    };
+    const note: Move = ["note", { text: "Tom offers 4 euros" }];
+    const w = await begun([START_TASK, last, note, "There"]);
+    await w.bots.settled();
+    expect(w.posts.at(-1)?.content).toBe("There");
+    expect(await w.entries("NOTE")).toHaveLength(1);
+    expect(await w.task()).toMatchObject({ state: "DONE", restarts: 0 });
+  });
+
   it("comes when something it had read is closed before a note is shown", async () => {
     const all = await standIn();
     const id = await all.make({}, [
