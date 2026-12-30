@@ -90,10 +90,11 @@ const INLINE = new RegExp(
     "(?<!`)(?<ticks>``?)(?!`)(?<code>[^\\n]*?[^`\\n])\\k<ticks>(?!`)",
     String.raw`\\(?<mark>[*_~${"`"}[\]<>#|])`,
     String.raw`\*\*\*(?<bi>[^\s*](?:[^*\n]*[^\s*])?)\*\*\*`,
-    String.raw`\*\*(?<b>(?:[^*\n]|\*(?!\*)[^*\n]+\*)+)\*\*`,
+    // No blank just inside the marks: "a ** b ** c", "*.ts and *.js".
+    String.raw`\*\*(?!\s)(?<b>(?:[^*\n]|\*(?!\*)[^*\n]+\*)+)(?<!\s)\*\*`,
     // Not __init__.py or __init__().
     String.raw`(?<!${WORD})__(?<b2>[^\s_](?:[^\n]*?[^\s_])?)__(?!${WORD}|\(|\.\w)`,
-    String.raw`\*(?<i>[^*\s](?:[^*\n]|\*\*(?!\*)[^*\n]+\*\*)*)\*`,
+    String.raw`\*(?<i>[^*\s](?:[^*\n]|\*\*(?!\*)[^*\n]+\*\*)*)(?<!\s)\*`,
     // Not in snake_case, nor in a path.
     String.raw`(?<![\p{L}\p{N}_\\/])_(?<i2>[^\s_](?:(?:[^_\n]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}]))*[^\s_])?)_(?![\p{L}\p{N}_/])`,
     String.raw`~~(?<s>[^~\n]+)~~`,

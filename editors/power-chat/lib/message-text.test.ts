@@ -75,6 +75,10 @@ describe("a line of a message", () => {
       "[b bold [i it] and [code code]]",
     );
     expect(line("*it **bold** it*")).toBe("[i it [b bold] it]");
+    expect(line("*it **bold***, **bold *it***")).toBe(
+      "[i it [b bold]], [b bold [i it]]",
+    );
+    expect(line("*a *b*, **a **b**")).toBe("*a [i b], **a [b b]");
     expect(line("***both***")).toBe("[b [i both]]");
     expect(line("__bold__ and _it_")).toBe("[b bold] and [i it]");
     expect(line("_a_, _b_.")).toBe("[i a], [i b].");
@@ -87,6 +91,7 @@ describe("a line of a message", () => {
   it("leaves alone what only looks like marks", () => {
     for (const text of [
       ...["snake_case_name", "my_var and your_var", "__init__.py", "2 * 3 * 4"],
+      ...["only *.ts and *.js files", "a ** b ** c", "**a ** b", "a ** b** c"],
       ...["a ** b", "/_next/static/_app", "5 < 6 > 4", "~ about", "_", "**"],
       ...["f(x)[0](y)", "[ ] open", "[a] (b)", "C:\\Users\\*.txt and *.md"],
       ...["ann@example.com", "Ann.Lee_x+chat@mail.example.org."],
