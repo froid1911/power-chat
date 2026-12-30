@@ -300,7 +300,7 @@ export function ChannelAccessDialog({
         </>
       )}
 
-      <Listening bots={listening} meId={meId} />
+      <Listening bots={listening} channelId={channel.id} meId={meId} />
 
       {error && (
         <p className="mt-3 text-[13px] text-[var(--pc-danger)]">{error}</p>

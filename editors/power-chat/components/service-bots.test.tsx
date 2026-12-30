@@ -304,6 +304,26 @@ it("stands where one sees who can see a channel, private or not", async () => {
   expect(both).toContain(
     "Messages that begin with @fleet go to fleet.example.com, which Ana runs.",
   );
+  // One that reads along gets all, and one that is quiet or asleep nothing.
+  const said = async (more: Partial<ServiceBot>) =>
+    dialog(general, [fleet(more)]);
+  const all =
+    "It reads along: what people write here goes to fleet.example.com, which Ana runs.";
+  const reads = await said({ readsAlongIn: ["general"] });
+  expect(reads).toContain(all);
+  expect(reads).not.toContain("Messages that begin with");
+  expect(await said({ readsAlongIn: ["plans"] })).not.toContain(all);
+  const none = "It gets nothing that people write here now.";
+  for (const more of [
+    { quietChannelIds: ["general"], readsAlongIn: ["general"] },
+    { turnedPrivateIds: ["general"] },
+    { awake: false, awayWhy: "It is paused." },
+  ]) {
+    const html = await said(more);
+    expect(html).toContain(none);
+    expect(html).not.toContain("fleet.example.com");
+    if (more.awayWhy) expect(html).toContain(`${none} ${more.awayWhy}`);
+  }
   // One that is a member has its own line among those with access.
   const inPlans = await dialog(plans, [zoe, fleet({ channelIds: ["plans"] })]);
   expect(inPlans).toContain("Bots here, 1");
