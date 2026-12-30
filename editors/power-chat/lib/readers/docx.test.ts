@@ -592,7 +592,7 @@ describe("paragraph and run styles", () => {
             ([hex]) => `<w:r><w:sym w:font="Wingdings" w:char="${hex}"/></w:r>`,
           )
           .join("") +
-          ["F0B7", "F0A3", "F0B0", "F06D", "F0A7"]
+          ["F0B7", "F0A3", "F0B0", "F06D", "F0A7", "00A3", "006D", "0020"]
             .map((hex) => `<w:r><w:sym w:font="Symbol" w:char="${hex}"/></w:r>`)
             .join("") +
           `<w:r><w:sym w:font="Wingdings" w:char="F123"/></w:r>` +
@@ -609,7 +609,7 @@ describe("paragraph and run styles", () => {
         .map((each) => each.text)
         .join(""),
     ).toBe(
-      `${symbols.map(([, mapped]) => mapped).join("")}•≤°μ♣•A••A••✓${chr(0xf0b7)}`,
+      `${symbols.map(([, mapped]) => mapped).join("")}•≤°μ♣≤μ •A••A••✓${chr(0xf0b7)}`,
     );
   });
 });

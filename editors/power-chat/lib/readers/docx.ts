@@ -271,10 +271,12 @@ function mapSymbolElement(element: XmlElement): string {
   const codePoint = Number.parseInt(raw.trim(), 16);
   if (!Number.isInteger(codePoint) || codePoint <= 0 || codePoint > 0x10ffff)
     return "";
-  return signsIn(
-    String.fromCodePoint(codePoint),
-    attrValue(element, "font") ?? null,
-  );
+  const sign = String.fromCodePoint(codePoint);
+  const font = attrValue(element, "font") ?? null;
+  // In a text, a usual letter in this font can be a plain word. Here it is a sign.
+  return font?.trim().toLowerCase() === "symbol"
+    ? lettersAsSymbols(sign, font)
+    : signsIn(sign, font);
 }
 
 type RunProps = {
