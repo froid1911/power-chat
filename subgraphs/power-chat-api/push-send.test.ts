@@ -629,7 +629,27 @@ describe("someone who uses the chat when a message comes", () => {
     w.deleted.add("m3");
     w.active.clear();
     await w.pass(20_000);
-    expect(w.sent.map(({ payload }) => payload.body)).toEqual(["Ann: two"]);
+    // The only one left, and so not one of several.
+    expect(w.sent.map(({ payload }) => payload)).toMatchObject([
+      { title: "Ann in #general", body: "two" },
+    ]);
+  });
+
+  it("hears how many are new without those that were deleted", async () => {
+    const { w, post } = inUse();
+    for (const text of ["one", "two", "three"]) {
+      void post(text);
+      await w.pass(1000);
+    }
+    await w.pass(20_000);
+    w.deleted.add("m2");
+    // Asked again after a failure, it is still one less and not two.
+    w.fails.canSee = 1;
+    w.active.clear();
+    await w.pass(60_000);
+    expect(w.sent.map(({ payload }) => payload)).toMatchObject([
+      { title: "#general: 2 new messages", body: "Ann: three" },
+    ]);
   });
 });
 

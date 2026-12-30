@@ -156,9 +156,9 @@ export type PushDeps = {
 
 /** One device's notification of one channel. */
 type Thread = {
-  /** When the messages it counts were posted, in that order. */
-  times: string[];
-  /** The same of the newest one it showed, or is about to. */
+  /** The messages it counts, in the order they were posted. */
+  counted: Array<Pick<Posted, "id" | "createdAt">>;
+  /** When the newest one it showed, or is about to, was posted. */
   newest: string;
   sentAt: number;
   /** The next update, once the pause since the last one is over. */
@@ -321,8 +321,9 @@ export class PushSender {
     const { userId, endpoint } = device;
     // It counts from now on, also in what is shown of a later one meanwhile.
     const thread = this.threadOf(device, message);
-    thread.times = [...thread.times, message.createdAt]
-      .sort()
+    const { id, createdAt } = message;
+    thread.counted = [...thread.counted, { id, createdAt }]
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .slice(-MAX_COUNTED);
     if (
       deps.isTold(userId, message) &&
@@ -334,7 +335,10 @@ export class PushSender {
         await deps.wait(LOOK_AGAIN_MS);
         looks = deps.isOpen(device) ? 0 : looks + 1;
       }
-      if (!(await this.asked(() => deps.current(message)))) return;
+      if (!(await this.asked(() => deps.current(message)))) {
+        thread.counted = thread.counted.filter((it) => it.id !== id);
+        return;
+      }
     }
     await this.notify(device, thread, message, mentioned);
   }
@@ -345,7 +349,7 @@ export class PushSender {
     let thread = this.threads.get(key);
     if (!thread) {
       thread = {
-        times: [],
+        counted: [],
         newest: "",
         sentAt: -Infinity,
         update: null,
@@ -537,7 +541,7 @@ export class PushSender {
     if (!isQuiet) this.rang.set(endpoint, now);
     const told = unread.map((it) => it.message);
     deps.pushing(device, told, true);
-    const count = mentioned ? 1 : thread.times.length;
+    const count = mentioned ? 1 : thread.counted.length;
     const personal = mentioned || message.conversation !== undefined;
     const answer = await this.limited(() =>
       deps.send(
@@ -593,9 +597,10 @@ export class PushSender {
     const { deps } = this;
     const { serverId, channelId } = unsent[0].message;
     const read = (await deps.lastRead(userId, channelId)) ?? "";
-    thread.times = thread.times.filter((time) => time > read);
+    thread.counted = thread.counted.filter((it) => it.createdAt > read);
     const wanted = await this.wanted(
       userId,
+      thread,
       unsent.filter(({ message }) => message.createdAt > read),
     );
     if (wanted.length === 0) return null;
@@ -611,7 +616,11 @@ export class PushSender {
    * What someone still wants to hear of, as it is now: messages are edited and
    * deleted while they wait, and people change what they want to hear.
    */
-  private async wanted(userId: string, waiting: News[]): Promise<News[]> {
+  private async wanted(
+    userId: string,
+    thread: Thread,
+    waiting: News[],
+  ): Promise<News[]> {
     const { deps } = this;
     if (waiting.length === 0) return [];
     const { serverId, channelId } = waiting[0].message;
@@ -621,6 +630,8 @@ export class PushSender {
     const now = await Promise.all(
       waiting.map(({ message }) => deps.current(message)),
     );
+    const gone = waiting.filter((_, i) => !now[i]).map((it) => it.message.id);
+    thread.counted = thread.counted.filter((it) => !gone.includes(it.id));
     return waiting.flatMap(({ tries }, i) => {
       const message = now[i];
       if (!message) return [];
@@ -652,7 +663,7 @@ export class PushSender {
       if (at < cutoff) this.rang.delete(endpoint);
     }
     for (const [key, thread] of this.threads) {
-      const newest = Date.parse(thread.times.at(-1) ?? "") || 0;
+      const newest = Date.parse(thread.counted.at(-1)?.createdAt ?? "") || 0;
       const busy = thread.update ?? thread.held ?? thread.telling;
       if (!busy && newest < cutoff) this.threads.delete(key);
     }
