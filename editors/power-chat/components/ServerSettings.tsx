@@ -400,7 +400,11 @@ function General({
             </span>
             <Swatches
               value={iconColor}
-              onChange={(color) => change({ iconColor: color })}
+              onChange={(color) => {
+                change({ iconColor: color });
+                // The form hears nothing of a button.
+                setSaved(false);
+              }}
             />
           </div>
         </div>

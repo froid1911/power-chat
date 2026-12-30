@@ -17,6 +17,7 @@ vi.mock("@powerhousedao/reactor-browser", async (real) => ({
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { ServerSettings } = await import("./ServerSettings.js");
+const { Swatches } = await import("./Dialogs.js");
 const { Field, PrimaryButton } = await import("./ui.js");
 
 type Settings = ComponentProps<typeof ServerSettings>;
@@ -133,4 +134,16 @@ it("saves of a channel only what was changed", async () => {
   expect(await save()).toEqual([
     { type: "UPDATE_CHANNEL", input: { id: "general", topic: "News" } },
   ]);
+});
+
+it("doesn't say Saved of a color that was picked afterwards", async () => {
+  const { page, type, save, label } = form("General");
+  type("Name", "Crew");
+  await save();
+  expect(label()).toBe("Saved");
+  const swatches = page.find((e) => e.type === Swatches);
+  (swatches.props.onChange as unknown as (color: string) => void)(
+    AVATAR_COLORS[1],
+  );
+  expect(label()).toBe("Save changes");
 });
