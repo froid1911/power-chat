@@ -7,6 +7,8 @@ import {
   type ForwardSource,
   type ForwardTarget,
   forwardTargets,
+  type IdFor,
+  idsForTries,
   parseForwarded,
   partitionAttachments,
   privacyWarning,
@@ -94,7 +96,7 @@ export function ForwardDialog({
   features: ChatFeatures | null;
   /** Optional override for tests; defaults to the server's loaded bot faces. */
   botFaces?: ReadonlyMap<string, BotFace>;
-  onSend: (target: ForwardTarget, note: string) => Promise<void>;
+  onSend: (target: ForwardTarget, note: string, idFor: IdFor) => Promise<void>;
   onClose: () => void;
 }) {
   const loadedFaces = useBotFaces();
@@ -103,6 +105,7 @@ export function ForwardDialog({
   const [query, setQuery] = useState("");
   const [pickedKey, setPickedKey] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [idFor] = useState(idsForTries);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,7 +156,7 @@ export function ForwardDialog({
     setBusy(true);
     setError(null);
     try {
-      await onSend(picked, note);
+      await onSend(picked, note, idFor);
       onClose();
     } catch (err) {
       setError((err as Error).message || "Couldn't forward the message.");

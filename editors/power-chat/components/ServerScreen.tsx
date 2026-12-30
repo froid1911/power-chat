@@ -985,7 +985,7 @@ export function ServerScreen({
           checksIdentity={checksIdentity}
           features={features}
           onClose={() => setForwarding(null)}
-          onSend={async (target, note) => {
+          onSend={async (target, note, idFor) => {
             const { message, source } = forwarding;
             const { sendable, skipped } = partitionAttachments(
               message.attachments,
@@ -1026,7 +1026,7 @@ export function ServerScreen({
               authorId: me.id,
               authorName: me.name,
               authorColor: me.color,
-              id: generateId(),
+              id: idFor(targetChannelId, content),
               attachments,
             });
             toast(`Forwarded to ${target.label}`, true);

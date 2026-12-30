@@ -48,3 +48,7 @@ it("searches again for the same words, in a channel and a conversation", () => {
     expect(file).toContain("round={searchRound}");
   }
 });
+
+it("forwards under the id that the dialog keeps for a second try", () => {
+  expect(SERVER).toContain("id: idFor(targetChannelId, content),");
+});

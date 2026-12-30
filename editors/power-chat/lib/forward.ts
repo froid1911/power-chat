@@ -4,6 +4,7 @@
  * readers, formatting the quoted message without re-triggering mentions, and
  * reusing attachments when the Switchboard accepts them.
  */
+import { generateId } from "document-model";
 import { webhookCardIn } from "./webhook-card.js";
 import { MAX_MESSAGE_LENGTH } from "../../../document-models/message-bucket/v1/modules/messages.js";
 import type {
@@ -259,6 +260,23 @@ export function formatForwardedMessage(args: {
   }
   const clipped = quotedBody.slice(0, room).replace(/\s+$/, "");
   return `${prefix}${headerLine}\n${clipped}…${suffix}`;
+}
+
+export type IdFor = (channelId: string, content: string) => string;
+
+/**
+ * The ids of what one dialog sends. The server may have stored a message
+ * though its answer got lost: under the same id it isn't posted twice. Other
+ * words need another id, or the server would keep the first ones.
+ */
+export function idsForTries(): IdFor {
+  const ids = new Map<string, string>();
+  return (channelId, content) => {
+    const key = `${channelId}\n${content}`;
+    const id = ids.get(key) ?? generateId();
+    ids.set(key, id);
+    return id;
+  };
 }
 
 /** Whether a talk can receive a message from `meId`. */
