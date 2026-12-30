@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { useCallReady } from "./call-ready.js";
 import { type CallPlace, calls, type Incoming } from "./calls.js";
-import { initials } from "./initials.js";
+import { initials, tintOf } from "./initials.js";
 import { useUpToDate } from "./update.js";
 
 const CARD =
@@ -35,7 +35,7 @@ function button(label: string, css: string, onClick: () => void) {
 function face({ call, place }: Incoming): HTMLElement {
   const made = element(
     "span",
-    `flex:none;display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:${call.callerColor ?? "#7a7290"} center/cover;color:#1a1625;font:700 20px system-ui,sans-serif`,
+    `flex:none;display:flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;background:${tintOf(call.callerColor)} center/cover;color:#1a1625;font:700 20px system-ui,sans-serif`,
     initials(call.callerName),
   );
   made.setAttribute("aria-hidden", "true");

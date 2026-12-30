@@ -16,6 +16,7 @@ import { useBackInHand } from "../lib/back.js";
 import type { Details } from "../lib/details.js";
 import { dateOf } from "../lib/format.js";
 import type { Me } from "../lib/identity.js";
+import { tintOf } from "../lib/initials.js";
 import { shortWallet } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
 import { placeCard, type Side } from "../lib/place.js";
@@ -40,7 +41,7 @@ import {
 } from "./icons.js";
 import { ServiceProfile } from "./ServiceProfile.js";
 import { RoleChip } from "./settings-parts.js";
-import { AuthorBadge, Avatar, PrimaryButton, tintOf } from "./ui.js";
+import { AuthorBadge, Avatar, PrimaryButton } from "./ui.js";
 
 /** Someone as the place that shows them knows them, member or not. */
 export type Person = { id: string; name: string; color?: string | null };

@@ -13,3 +13,8 @@ export function initials(name: string): string {
     second ? first[0] + second[0] : first.slice(0, 2).join("")
   ).toUpperCase();
 }
+
+/** Anyone may write a color into a document: nothing else gets into a style. */
+export function tintOf(color: string | null | undefined): string {
+  return color && /^#[\da-f]{3,8}$/i.test(color) ? color : "#7a7290";
+}

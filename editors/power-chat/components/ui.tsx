@@ -4,15 +4,10 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useBack } from "../lib/back.js";
 import { isBot } from "../lib/bots.js";
 import { closeOnEscape } from "../lib/escape.js";
-import { initials } from "../lib/initials.js";
+import { initials, tintOf } from "../lib/initials.js";
 import { useBot, usePicture } from "../lib/profiles.js";
 import { hasArrived, isPicture, isWebhook } from "../lib/webhooks.js";
 import { CloseIcon } from "./icons.js";
-
-/** Anyone may write a color into a document: nothing else gets into a style. */
-export function tintOf(color: string | null | undefined): string {
-  return color && /^#[\da-f]{3,8}$/i.test(color) ? color : "#7a7290";
-}
 
 export function Avatar({
   name,
