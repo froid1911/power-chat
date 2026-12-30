@@ -63,6 +63,8 @@ export type MessageActions = {
   /** `skipConfirm` is true for a Shift-click, which deletes without asking. */
   onDelete: (message: ChatMessage, skipConfirm: boolean) => void;
   onJump: (messageId: string) => void;
+  /** The keys go on from this message in the list. */
+  onKeysBack: (messageId: string) => void;
   onCopy: (message: ChatMessage) => void;
   /** Copies a web page in a message, as it is written. */
   onCopyHtml: (html: string | Blob) => void;
@@ -646,11 +648,7 @@ export const MessageItem = memo(function MessageItem({
           }
           onClose={() => {
             // Back to the message list for someone using the keyboard.
-            if (menu.keyboard) {
-              rootRef.current
-                ?.closest<HTMLElement>("[data-message-list]")
-                ?.focus({ preventScroll: true });
-            }
+            if (menu.keyboard) actions.onKeysBack(message.id);
             setMenu(null);
           }}
         />

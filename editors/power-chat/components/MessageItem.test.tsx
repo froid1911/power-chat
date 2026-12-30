@@ -31,12 +31,12 @@ const message: ChatMessage = {
 };
 
 it.each([
-  ["a key", 0, 1],
-  ["the mouse", 1, 0],
-])("after More with %s", (_with, detail, times) => {
-  const list = { focus: vi.fn() };
+  ["a key", 0, [["m1"]]],
+  ["the mouse", 1, []],
+])("after More with %s", (_with, detail, back) => {
+  const onKeysBack = vi.fn();
   const row = {
-    ...{ closest: () => list, querySelector: () => null },
+    ...{ querySelector: () => null },
     ...{ addEventListener: () => {}, removeEventListener: () => {} },
   };
   const { type } = MessageItem as unknown as { type: ComponentType };
@@ -45,7 +45,7 @@ it.each([
     {
       ...{ message, meId: "0x2", who: { name: "Ada" }, grouped: false },
       ...{ canModerate: false, highlighted: false, active: true },
-      ...{ is24h: true, wide: false, actions: {} },
+      ...{ is24h: true, wide: false, actions: { onKeysBack } },
     },
     () => row,
   );
@@ -60,5 +60,5 @@ it.each([
   more.onClick({ detail, currentTarget });
   (part("MessageMenu")!.props as { onClose: () => void }).onClose();
   expect(part("MessageMenu")).toBeUndefined();
-  expect(list.focus).toHaveBeenCalledTimes(times);
+  expect(onKeysBack.mock.calls).toEqual(back);
 });

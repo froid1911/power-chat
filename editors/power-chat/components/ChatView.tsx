@@ -527,6 +527,11 @@ export function ChatView({
           `[data-message-id="${CSS.escape(id)}"]`,
         )
       : null;
+  /** On from this message with the arrow keys. */
+  const goOnFrom = useCallback((messageId: string) => {
+    setActiveId(messageId);
+    scrollRef.current?.focus({ preventScroll: true });
+  }, []);
   const openActiveMenu = () => {
     const row = rowOf(activeId);
     if (!row) return;
@@ -667,6 +672,7 @@ export function ChatView({
         copy(window.location.origin + link, "Link copied");
       },
       onPin: setPin,
+      onKeysBack: goOnFrom,
     }),
     [
       api,
@@ -681,6 +687,7 @@ export function ChatView({
       channel.id,
       setPin,
       onForward,
+      goOnFrom,
     ],
   );
 
@@ -740,10 +747,7 @@ export function ChatView({
       onUnpin={(message) => setPin(message, false)}
       onJump={(messageId, byKeyboard) => {
         void jump(messageId);
-        if (!byKeyboard) return;
-        // On from there with the arrow keys.
-        setActiveId(messageId);
-        scrollRef.current?.focus({ preventScroll: true });
+        if (byKeyboard) goOnFrom(messageId);
       }}
     />
   );
