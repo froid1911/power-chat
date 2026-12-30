@@ -2230,4 +2230,32 @@ describe("what Word shows and a simple reader would lose", () => {
       expect(count).toBe(DOCX_MOST_PARTS);
     }
   });
+
+  it("draws no more columns than a page can bear", async () => {
+    const cells = (count: number, span: number) =>
+      `<w:tr>${`<w:tc><w:tcPr><w:gridSpan w:val="${span}"/></w:tcPr></w:tc>`.repeat(count)}</w:tr>`;
+    const grid = (count: number) =>
+      `<w:tblGrid>${'<w:gridCol w:w="100"/>'.repeat(count)}</w:tblGrid>`;
+    const tableOf = async (inside: string) => {
+      const layout = await layoutOf({ body: `<w:tbl>${inside}</w:tbl>` });
+      return { cut: layout.cut, table: tables(layout)[0] };
+    };
+    for (const inside of [
+      cells(1, 100_000),
+      cells(500, 1000),
+      grid(100_000) + cells(2, 1),
+    ]) {
+      const { columns, rows } = (await tableOf(inside)).table;
+      expect(columns.length).toBeLessThanOrEqual(200);
+      expect(
+        rows[0].reduce((sum, { colSpan }) => sum + colSpan, 0),
+      ).toBeLessThanOrEqual(200);
+    }
+    expect((await tableOf(cells(500, 1000))).cut).toBe(true);
+    // More than Word has, all there.
+    const wide = await tableOf(grid(100) + cells(1, 100) + cells(100, 1));
+    expect(wide.cut).toBe(false);
+    expect(wide.table.columns).toHaveLength(100);
+    expect(wide.table.rows.map((row) => row.length)).toEqual([1, 100]);
+  });
 });

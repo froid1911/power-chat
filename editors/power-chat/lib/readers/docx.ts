@@ -156,6 +156,9 @@ export const DOCX_MOST_BLOCKS = 4000;
 /** The same for what is in them: cells, and pieces of a line such as a tab. */
 export const DOCX_MOST_PARTS = 40_000;
 
+/** The most columns of a table. Word itself has at most 63. */
+const MOST_COLUMNS = 200;
+
 /** Said of a ZIP that isn't a Word file. */
 const NOT_WORD_FILE = "This isn't a Word file, whatever its name says.";
 
@@ -1725,7 +1728,7 @@ function parseTable(
   const widths: number[] = [];
   const grid = childrenNamed(table, "tblGrid").at(0);
   if (grid) {
-    for (const column of childrenNamed(grid, "gridCol"))
+    for (const column of childrenNamed(grid, "gridCol").slice(0, MOST_COLUMNS))
       widths.push(parseNumber(attrValue(column, "w")) ?? 0);
   }
   const rowElements = tableParts(table, "tr", prompt);
@@ -1770,9 +1773,14 @@ function parseTable(
       "tc",
       row.prompt,
     )) {
+      if (column >= MOST_COLUMNS) {
+        run.state.cut = true;
+        break;
+      }
       const tcPr = childrenNamed(cellElement, "tcPr").at(0) ?? null;
-      const span = gridSpanValue(
-        tcPr ? elementValue(tcPr, "gridSpan") : undefined,
+      const span = Math.min(
+        gridSpanValue(tcPr ? elementValue(tcPr, "gridSpan") : undefined),
+        MOST_COLUMNS - column,
       );
       const mergeElement = tcPr
         ? childrenNamed(tcPr, "vMerge").at(0)
