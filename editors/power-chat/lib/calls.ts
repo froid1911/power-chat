@@ -122,9 +122,14 @@ export function createCalls(deps: Deps) {
   /** Where a closing window says so. Asked before it is needed. */
   const leavePaths = new Map<string, Promise<string | null>>();
   const askLeavePath = ({ api }: CallPlace) => {
-    const asked = api.features().then(
+    const asked: Promise<string | null> = api.features().then(
       ({ leavePath }) => leavePath,
-      () => null,
+      () => {
+        // No answer isn't "none": the next call asks again.
+        if (leavePaths.get(api.graphqlBase) === asked)
+          leavePaths.delete(api.graphqlBase);
+        return null;
+      },
     );
     leavePaths.set(api.graphqlBase, asked);
     return asked;

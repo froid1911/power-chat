@@ -371,6 +371,15 @@ describe("calls on this page", () => {
     expect(audio.get().muted).toBe(true);
   });
 
+  it("ask again where a closing window says so, if that failed", async () => {
+    api.features.mockRejectedValueOnce(new Error("offline"));
+    calls.follow(place());
+    await Promise.resolve();
+    await Promise.resolve();
+    await calls.join(place(), { id: "c", title: "Ann" });
+    expect(voice.voice.join.mock.calls[0][0].leavePath).toBe("/leave");
+  });
+
   it("end where they can't ring", async () => {
     calls.follow(place());
     api.ring.mockRejectedValueOnce(new Error("Unblock them to call."));
