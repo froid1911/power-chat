@@ -214,7 +214,7 @@ A Switchboard from before that has no place to run a page: the line says so, and
 
 | Setting on Switchboard                            | Default                 | What it does                                                                                         |
 | ------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
-| `POWER_CHAT_MAX_FILE_MB`                          | `8`                     | The largest file a message may carry.                                                                |
+| `POWER_CHAT_MAX_FILE_MB`                          | `8`                     | The largest file a message may carry. More than `2048` counts as `2048`.                             |
 | `POWER_CHAT_BLOCKED_FILE_TYPES`                   | none                    | Extensions nobody may send, such as `exe,msi,bat,scr`.                                               |
 | `POWER_CHAT_LINK_PREVIEWS`                        | `on`                    | `off` stops this Switchboard from looking up the pages that messages link to.                        |
 | `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS` | off, `3310`, `30000`    | Scan files with a clamd server before anyone downloads them.                                         |

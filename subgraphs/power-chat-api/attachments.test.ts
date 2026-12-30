@@ -83,6 +83,15 @@ describe("files a client sends", () => {
     );
   });
 
+  it("has a size limit that the API can say, whatever was set", () => {
+    const limit = (mb: string) => maxFileBytes({ POWER_CHAT_MAX_FILE_MB: mb });
+    expect(limit("1.1")).toBe(1_153_433);
+    expect(limit("2047")).toBe(2047 * 1024 * 1024);
+    // The largest whole number in GraphQL.
+    expect(limit("2048")).toBe(2_147_483_647);
+    expect(limit("5000")).toBe(2_147_483_647);
+  });
+
   it("refuses the file types this server blocks", () => {
     const types = blockedFileTypes({
       POWER_CHAT_BLOCKED_FILE_TYPES: ".EXE, msi bat",

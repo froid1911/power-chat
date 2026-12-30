@@ -28,12 +28,16 @@ export type AttachmentInput = {
 
 export const MAX_ATTACHMENTS = 10;
 
+/** The largest whole number that GraphQL's Int takes. */
+const MAX_INT = 2 ** 31 - 1;
+
 /** The largest file a message may carry: `POWER_CHAT_MAX_FILE_MB`, 8 MB by default. */
 export function maxFileBytes(
   env: Record<string, string | undefined> = process.env,
 ): number {
   const mb = Number(env.POWER_CHAT_MAX_FILE_MB);
-  return (Number.isFinite(mb) && mb > 0 ? mb : 8) * 1024 * 1024;
+  const bytes = (Number.isFinite(mb) && mb > 0 ? mb : 8) * 1024 * 1024;
+  return Math.min(Math.floor(bytes), MAX_INT);
 }
 
 /** File extensions nobody may send: `POWER_CHAT_BLOCKED_FILE_TYPES`, such as "exe,msi,bat". None by default. */
