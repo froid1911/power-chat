@@ -87,6 +87,8 @@ function cellOf(cell: XmlElement, { strings, styles, plain }: Book): Cell {
   const read = (): [text: string, isNumber: boolean] => {
     if (t === "inlineStr") return [textOf(cell, FORMULA_ONLY), false];
     if (value === "") {
+      // Excel's answer to the formula, which is an empty text.
+      if (t === "str" && stored) return ["", false];
       // A program wrote the formula, and nobody has opened it in Excel since.
       const formula = childNamed(cell, "f");
       const text = formula ? textOf(formula) : "";

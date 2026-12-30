@@ -73,6 +73,27 @@ describe("an Excel file", () => {
     expect(sheet.cut).toBe(false);
   });
 
+  it("leaves a cell empty where Excel's answer to a formula is an empty text", async () => {
+    const formula = '<f>IF(A1="","",A1)</f>';
+    const [sheet] = await read(
+      makeXlsx({
+        sheets: {
+          A: `<sheetData><row r="1">
+            <c r="A1"><v>1</v></c>
+            <c r="B1" t="str">${formula}<v></v></c>
+            <c r="C1" t="str">${formula}<v/></c>
+            <c r="D1" t="str">${formula}<v>yes</v></c>
+            <c r="E1" t="str">${formula}</c>
+            <c r="F1">${formula}<v></v></c>
+          </row></sheetData>`,
+        },
+      }),
+    );
+    // Nobody has calculated the last two.
+    const written = '=IF(A1="","",A1)';
+    expect(sheet.rows).toEqual([[["1", "n"], "", "", "yes", written, written]]);
+  });
+
   it("has a table for every sheet one can see", async () => {
     const cell = (text: string) =>
       `<sheetData><row><c t="inlineStr"><is><t>${text}</t></is></c></row></sheetData>`;
