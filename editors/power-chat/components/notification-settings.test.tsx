@@ -52,7 +52,11 @@ vi.mock("../lib/push-browser.js", () => ({
   get pushDevice() {
     return here.device;
   },
-  pushAsk: { answered: () => undefined, isAnswered: () => false },
+  pushAsk: {
+    answered: () => undefined,
+    choosing: () => () => true,
+    isAnswered: () => false,
+  },
   get pushKeeper() {
     return here.keeper;
   },

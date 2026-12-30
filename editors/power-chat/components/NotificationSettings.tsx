@@ -246,11 +246,12 @@ export function NotificationSettings({
                   type="radio"
                   name="pc-push-level"
                   checked={settings.level === level}
-                  onChange={() =>
+                  onChange={() => {
+                    pushAsk.choosing(address, serverId);
                     run(async () =>
                       onChange(await api.pushLevel(serverId, level)),
-                    )
-                  }
+                    );
+                  }}
                   className="accent-[var(--pc-amber)]"
                 />
                 <span className="text-[15px]">{label}</span>

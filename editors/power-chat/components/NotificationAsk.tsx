@@ -113,10 +113,6 @@ export function NotificationAsk({
       })
     | null
   >(null);
-  const latest = useRef(settings);
-  useLayoutEffect(() => {
-    latest.current = settings;
-  }, [settings]);
 
   const question = questionFor({
     support: pushSupport(),
@@ -184,10 +180,9 @@ export function NotificationAsk({
         here: pushDevice.here(api, serverId),
         chosen: settings.chosen,
       });
-    /** Under the bell, while the browser took its time. */
-    const isChosenSince = () =>
-      latest.current?.level !== settings.level ||
-      latest.current.chosen !== settings.chosen;
+    // While the browser takes its time they may choose again, under the bell
+    // or in another channel.
+    const isLast = level && pushAsk.choosing(address, serverId);
     setBusy(true);
     setFailed(null);
     const turnedOn =
@@ -203,8 +198,7 @@ export function NotificationAsk({
         },
       )
       .then(async (error) => {
-        if (level && !isChosenSince())
-          onChange(await api.pushLevel(serverId, level));
+        if (level && isLast?.()) onChange(await api.pushLevel(serverId, level));
         if (error) return fail(error);
         pushAsk.answered(address, serverId, asked);
         setDone(true);

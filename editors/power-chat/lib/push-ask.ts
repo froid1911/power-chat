@@ -49,7 +49,16 @@ export function createPushAsk(storage: Pick<Storage, "getItem" | "setItem">) {
         visits: { ...visitsOf(address), ...visits },
       } satisfies Asked),
     );
+  /** The last choice of what to hear of, by wallet and chat. */
+  const choices = new Map<string, object>();
   return {
+    /** Someone chooses what to hear of. Tells whether that is still the last. */
+    choosing(address: string, serverId: string): () => boolean {
+      const key = `${address}|${serverId}`;
+      const mine = {};
+      choices.set(key, mine);
+      return () => choices.get(key) === mine;
+    },
     /** To be called once in a visit in which it shows. */
     shown(address: string, serverId: string, question: Question): void {
       const key = keyOf(question, serverId);

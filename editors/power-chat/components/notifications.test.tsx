@@ -83,6 +83,14 @@ const setUp = () => {
         view.find(({ props }) => props.children === label)!.props as {
           onClick: () => void;
         },
+      level: (label: string) => {
+        const [input] = view
+          .now()
+          .filter(({ type }) => type === "label")
+          .map(({ props }) => props.children as Drawn[])
+          .find(([, name]) => name.props.children === label)!;
+        return input.props as { onChange: () => void };
+      },
       hides: () =>
         view.find(({ props }) => props.label === "Hide who wrote and what")!
           .props as {
@@ -181,22 +189,58 @@ describe("the bar that asks", () => {
     expect(bar()).toBeUndefined();
   });
 
-  it("gives way to a choice under the bell while the browser is silent", async () => {
+  /** A press on "All messages", and then the browser's late refusal. */
+  const askSlowly = async () => {
     const me = setUp();
     let refuse = (_: Error) => {};
-    browser.subscribe.mockReturnValue(
+    browser.subscribe.mockReturnValueOnce(
       new Promise((_, reject) => (refuse = reject)),
     );
-    const { bar, button, change } = me.ask();
-    button("All messages").onClick();
+    const view = me.ask();
+    view.button("All messages").onClick();
     await settled();
-    expect(bar()).toBeDefined();
-    change({ settings: { ...start, chosen: true, level: "NOTHING" } });
-    expect(bar()).toBeUndefined();
-    refuse(noPush);
+    const fail = async () => {
+      refuse(noPush);
+      await settled();
+    };
+    return { me, view, fail };
+  };
+
+  it("gives way to a choice under the bell while the browser is silent", async () => {
+    const { me, view, fail } = await askSlowly();
+    expect(view.bar()).toBeDefined();
+    me.dialog().level("Nothing").onChange();
     await settled();
-    expect(me.api.pushLevel).not.toHaveBeenCalled();
-    expect(bar()).toBeUndefined();
+    view.change({ settings: await me.api.pushSettings() });
+    expect(view.bar()).toBeUndefined();
+    await fail();
+    expect(me.api.pushLevel.mock.calls.map(([, level]) => level)).toEqual([
+      "NOTHING",
+    ]);
+    expect(view.bar()).toBeUndefined();
+  });
+
+  it("gives way to it, too, once another channel is open", async () => {
+    const { me, view, fail } = await askSlowly();
+    view.end();
+    me.dialog().level("Nothing").onChange();
+    await settled();
+    await fail();
+    expect(me.api.pushLevel.mock.calls.map(([, level]) => level)).toEqual([
+      "NOTHING",
+    ]);
+  });
+
+  it("goes by the last answer, also one given in another channel", async () => {
+    const { me, view, fail } = await askSlowly();
+    view.end();
+    browser.subscribe.mockRejectedValue(noPush);
+    me.ask().button("Only mentions and replies").onClick();
+    await settled();
+    await fail();
+    expect(me.api.pushLevel.mock.calls.map(([, level]) => level)).toEqual([
+      "MENTIONS",
+    ]);
   });
 
   it("hides who wrote and what where the bell's dialog was told to", async () => {
