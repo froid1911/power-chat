@@ -33,7 +33,7 @@ export function later<P extends object>(
       Part ? "there" : "loading",
     );
     useEffect(() => {
-      if (Part) return;
+      // Also where it is there by now: it may have come after this was drawn.
       let gone = false;
       start().then(
         () => !gone && setState("there"),

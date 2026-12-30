@@ -719,10 +719,12 @@ let boxes: { FileBox: typeof FileBox } | null = null;
  */
 export function useBoxes(wanted: boolean, tries = 0) {
   const [state, setState] = useState<"loading" | "loaded" | "failed">(
-    "loading",
+    boxes ? "loaded" : "loading",
   );
   useEffect(() => {
-    if (!wanted || (boxes && tries === 0)) return;
+    if (!wanted) return;
+    // It may have come after this was drawn.
+    if (boxes && tries === 0) return setState("loaded");
     let gone = false;
     import("./FileBox.js").then(
       (loaded) => {
