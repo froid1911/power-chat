@@ -59,12 +59,22 @@ export function PowerChatApp() {
     () => (!id && driveId && me ? () => api.ensureServer(driveId, me) : null),
     [api, id, driveId, me],
   );
+  const enter = useCallback(
+    () =>
+      id
+        ? refresh(id)
+        : (askDrive?.().then(
+            () => true,
+            () => false,
+          ) ?? Promise.resolve(true)),
+    [id, refresh, askDrive],
+  );
   const { banned, onRefused, ask } = useBanned(
     api,
     id ?? driveId ?? null,
     signedInId ?? stored?.id ?? null,
     askDrive,
-    refreshHere,
+    enter,
   );
   /** Why drives couldn't be set up, by their ids. */
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});

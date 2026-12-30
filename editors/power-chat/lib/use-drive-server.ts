@@ -96,14 +96,15 @@ export function useDriveServer(api: ChatApi) {
   const isComing = !!doc || held.status === PENDING;
   const live = !!listed && isComing && isLive(driveId, listed);
 
+  /** Resolves to whether they may read it. */
   const read = useCallback(
-    async (serverId: string) => {
+    async (serverId: string): Promise<boolean> => {
       try {
         const latest = await api.documentState(serverId);
         // Of a drive that was left meanwhile, it would replace what shows.
-        if (shown.current !== serverId) return;
+        if (shown.current !== serverId) return !!latest;
         setFailed(latest ? null : { id: serverId, why: CLOSED });
-        if (!latest) return;
+        if (!latest) return false;
         const next = {
           id: serverId,
           revision: latest.revision,
@@ -113,15 +114,17 @@ export function useDriveServer(api: ChatApi) {
         setFresh((was) =>
           was?.id === serverId && was.revision > next.revision ? was : next,
         );
+        return true;
       } catch (error) {
-        if (shown.current !== serverId) return;
-        setFailed({ id: serverId, why: (error as Error).message });
+        if (shown.current === serverId)
+          setFailed({ id: serverId, why: (error as Error).message });
+        return false;
       }
     },
     [api],
   );
   const refresh = useCallback(
-    async (serverId: string) => {
+    async (serverId: string): Promise<boolean> => {
       const cache = isLive(driveId, serverId)
         ? getPHStore()?.documentCache
         : undefined;
@@ -130,7 +133,7 @@ export function useDriveServer(api: ChatApi) {
         () => true,
         () => false,
       );
-      if (!isThere) await read(serverId);
+      return isThere || read(serverId);
     },
     [driveId, read],
   );

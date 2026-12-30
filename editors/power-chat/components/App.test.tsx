@@ -13,6 +13,8 @@ const world = vi.hoisted(() => ({
   nodes: [] as object[],
   /** The chat's document can't be read. */
   isClosed: false,
+  /** How often it was read since the ban. */
+  reads: 0,
   /** What asking for the unread ones is refused with. */
   unread: "FORBIDDEN",
   me: null as object | null,
@@ -54,6 +56,7 @@ vi.mock("../lib/api.js", async (real) => {
     };
     documentState = async (id: string) => {
       await wait(10);
+      world.reads++;
       if (world.isClosed) return null;
       return { revision: 1, global: { name: id, members: [] } };
     };
@@ -149,6 +152,7 @@ describe("a page that was opened during a ban", () => {
     refusals.tell("BANNED", { serverId: "chat-a" });
     await wait(100);
     expect(page.isKeptOut()).toBe(true);
+    world.reads = 0;
     return page;
   };
   /** Until it says no more that they are banned. */
@@ -165,7 +169,37 @@ describe("a page that was opened during a ban", () => {
     app.end();
   });
 
-  it("opens by itself, too, where the drive is given back a moment later", async () => {
+  it("says no more that they are banned only once the drive is given back, a moment later", async () => {
+    const { app, chat, isKeptOut } = await openBanned();
+    world.unread = "FORBIDDEN";
+    // The page has asked, and was refused the chat once or twice.
+    for (let i = 0; i < 4_000 && world.reads < 2; i++) await wait(5);
+    expect(world.reads).toBeGreaterThan(1);
+    expect(isKeptOut()).toBe(true);
+    world.isClosed = false;
+    await letIn(isKeptOut);
+    expect(chat()).toBe("chat-a");
+    app.end();
+  });
+
+  it("goes to the chat that Connect lacks once the drive is given back", async () => {
+    world.refuses.a = "BANNED";
+    const { app, chat, isKeptOut } = await open();
+    await wait(1_000);
+    expect(isKeptOut()).toBe(true);
+    world.refuses.a = "FORBIDDEN";
+    const asked = world.setUps.length;
+    for (let i = 0; i < 4_000 && world.setUps.length < asked + 3; i++)
+      await wait(5);
+    expect(isKeptOut()).toBe(true);
+    world.refuses.a = undefined;
+    await letIn(isKeptOut);
+    await wait(100);
+    expect(chat()).toBe("chat-a");
+    app.end();
+  });
+
+  it("opens by itself, too, where the drive is given back much later", async () => {
     const { app, chat, isKeptOut } = await openBanned();
     world.unread = "FORBIDDEN";
     await letIn(isKeptOut);

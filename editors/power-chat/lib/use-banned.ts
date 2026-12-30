@@ -10,6 +10,9 @@ import { pollWhileSeen } from "./poll.js";
 
 const KEY = "power-chat:banned";
 const ASK_MS = 15_000;
+/** A lifted ban gives the access to the drive back a moment later. */
+const ENTER_TRIES = 4;
+const ENTER_MS = 1_000;
 
 /** The chats of this browser that refuse someone, as `chat|person`. */
 function remembered(): string[] {
@@ -38,8 +41,8 @@ export function useBanned(
   person: string | null,
   /** Asks for the chat of a drive, while only the drive's id is known. */
   askDrive: (() => Promise<unknown>) | null,
-  /** Reads the chat anew: what was refused during a ban shows as an error. */
-  readAgain: () => Promise<unknown>,
+  /** Reads the chat anew, and resolves to whether they may. */
+  enter: () => Promise<boolean>,
 ): { banned: boolean; onRefused: () => void; ask: () => void } {
   const key = serverId && person ? `${serverId}|${person}` : null;
   const [changed, setChanged] = useState<{ key: string; to: boolean } | null>(
@@ -85,10 +88,12 @@ export function useBanned(
       )
       .then(async (free) => {
         if (!free) return;
-        await readAgain();
+        // What is still refused would show as an error.
+        for (let left = ENTER_TRIES; !(await enter()) && --left;)
+          await new Promise((done) => setTimeout(done, ENTER_MS));
         note(false);
       });
-  }, [api, serverId, person, askDrive, readAgain, note]);
+  }, [api, serverId, person, askDrive, enter, note]);
 
   useEffect(() => {
     if (!banned) return;
