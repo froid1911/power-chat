@@ -192,7 +192,7 @@ export function ChatView({
   const chatKey = `${writer}|${channel.id}`;
   const [replyTo, setReplyTo] = useState(() => replies.get(chatKey));
   useEffect(() => replies.set(chatKey, replyTo), [chatKey, replyTo]);
-  useUnsaved(replyTo !== null);
+  useUnsaved(replyTo !== null, "reply");
   const [confirmDelete, setConfirmDelete] = useState<ChatMessage | null>(null);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);

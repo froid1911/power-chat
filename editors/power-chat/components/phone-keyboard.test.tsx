@@ -115,6 +115,8 @@ const press = (field: ReturnType<typeof profile>) =>
   (field.find(({ props }) => !!props.onClick)!.props.onClick as () => void)();
 const LOST =
   "Files that wait to be sent and changes you haven't saved are lost.";
+const REPLY =
+  "A reply you began forgets which message it answers. Text you haven't sent is kept.";
 const rest = () => new Promise((done) => setTimeout(done, 0));
 
 it("reloads from one's own settings on a phone, where nothing else does", async () => {
@@ -223,8 +225,6 @@ it("says that a guest's profile isn't saved yet, for as long as that is so", () 
 });
 
 it("says what becomes of a reply that was begun in another channel", async () => {
-  const REPLY =
-    "A reply you began stays as text, without the message it answers.";
   loads.mockResolvedValue(true);
   const field = profile();
   expect(texts(field)).not.toContain(REPLY);
@@ -239,6 +239,21 @@ it("says what becomes of a reply that was begun in another channel", async () =>
   expect(reload).toHaveBeenCalledOnce();
   drafts.set("me|other", "");
   expect(texts(profile())).not.toContain(REPLY);
+});
+
+it("says also of a reply that began meanwhile, before it has text", async () => {
+  loads.mockResolvedValue(true);
+  const field = profile();
+  press(field);
+  const dropped = unsaved.hold("reply");
+  await rest();
+  expect(reload).not.toHaveBeenCalled();
+  expect(texts(field)).toContain(REPLY);
+  const sent = unsaved.hold();
+  expect(texts(field)).toContain(`${LOST} ${REPLY}`);
+  sent();
+  dropped();
+  expect(texts(field)).not.toContain(REPLY);
 });
 
 it("keeps the names for an @ on the page, and off the text", () => {

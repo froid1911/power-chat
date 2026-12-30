@@ -58,6 +58,9 @@ vi.mock("../lib/return-place.js", async (real) => ({
 const { ChatApiError } = await import("../lib/api.js");
 const { hearInTalk, missedInTalks, writerOf } = await import("../lib/chat.js");
 const { ChatView } = await import("./ChatView.js");
+const { RenownProfileDialog } = await import("./Dialogs.js");
+const { drafts } = await import("../lib/drafts.js");
+const { unsaved } = await import("../lib/unsaved.js");
 
 const at = (minute: number) => `2026-12-30T10:0${minute}:00.000Z`;
 /** Another conversation for each test, since a page remembers them. */
@@ -265,4 +268,35 @@ it("shows the message that one changes when a phone's keyboard comes for it", ()
   now.sized();
   expect(field.scrollIntoView).toHaveBeenCalledOnce();
   leave();
+});
+
+it("has Reload say what becomes of the reply that one begins here, not of files", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  /** What the profile says over it. */
+  const reload = () => {
+    const profile = draw(RenownProfileDialog, {
+      ...{ userId: "0xab12", name: "Ann", color: "#ffb547", names: none },
+      ...{ chosen: null, editUrl: null, onChoose: nothing, onClose: nothing },
+    });
+    const field = profile.find((part) => nameOf(part) === "ReloadField")!;
+    return draw(field.type, field.props).find(
+      ({ props }) => props.role === "status",
+    )!.props.children;
+  };
+  const REPLY =
+    "A reply you began forgets which message it answers. Text you haven't sent is kept.";
+  messages.mockResolvedValueOnce(page(1));
+  const { actions, message, leave } = open();
+  await vi.advanceTimersByTimeAsync(0);
+  const before = reload();
+  actions().onReply(message());
+  expect(reload()).toBe(REPLY);
+  // Still nothing that loads the page by itself while one answers.
+  expect(unsaved.any()).toBe(true);
+  const chat = `${writerOf(api, id, "me")}|${id}`;
+  drafts.set(chat, "Yes");
+  expect(reload()).toBe(REPLY);
+  drafts.set(chat, "");
+  leave();
+  expect(reload()).toBe(before);
 });

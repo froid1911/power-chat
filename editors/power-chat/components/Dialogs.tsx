@@ -92,15 +92,19 @@ function MessageFields() {
   );
 }
 
+const losesWork = () => unsaved.any("work");
+/** In the open chat also one without text yet. */
+const losesReply = () => unsaved.any("reply") || replies.any();
+
 /** An installed app has no such button, and the chat can't be pulled down. */
 function ReloadField() {
   const calling = useSyncExternalStore(voice.subscribe, inCall, inCall);
-  const losing = useSyncExternalStore(
+  const losing = useSyncExternalStore(unsaved.subscribe, losesWork, losesWork);
+  const answering = useSyncExternalStore(
     unsaved.subscribe,
-    unsaved.any,
-    unsaved.any,
+    losesReply,
+    losesReply,
   );
-  const answering = replies.any();
   const [doing, setDoing] = useState<"trying" | "failed" | null>(null);
   const about = useId();
   const isShown = useRef(true);
@@ -118,8 +122,8 @@ function ReloadField() {
     // What began meanwhile isn't lost without a word.
     if (
       (inCall() && !calling) ||
-      (unsaved.any() && !losing) ||
-      (replies.any() && !answering)
+      (losesWork() && !losing) ||
+      (losesReply() && !answering)
     )
       return setDoing(null);
     location.reload();
@@ -131,7 +135,7 @@ function ReloadField() {
     losing &&
       "Files that wait to be sent and changes you haven't saved are lost.",
     answering &&
-      "A reply you began stays as text, without the message it answers.",
+      "A reply you began forgets which message it answers. Text you haven't sent is kept.",
   ].filter(Boolean);
   return (
     <div className="mb-4 flex items-center justify-between gap-4">
