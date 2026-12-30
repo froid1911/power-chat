@@ -632,6 +632,8 @@ function textIn(
     ...styles,
   ];
   const counts: number[] = [];
+  /** Where the list on each level began. */
+  const starts: number[] = [];
   const refersTo = colourIn(reference, setting);
 
   const read = (paragraph: XmlElement): SlideParagraph => {
@@ -732,7 +734,14 @@ function textIn(
     counts.length = Math.min(counts.length, level + 1);
     if (kind?.name === "buAutoNum" && first) {
       const { type = "arabicPeriod", startAt } = kind.attributes;
-      counts[level] = (counts[level] ?? (number(startAt) ?? 1) - 1) + 1;
+      const start = number(startAt);
+      // All paragraphs of a list repeat its start: only another one begins anew.
+      if (
+        counts[level] === undefined ||
+        (start !== undefined && start !== starts[level])
+      )
+        counts[level] = starts[level] = start ?? 1;
+      else counts[level]++;
       bullet = { text: counted(type, counts[level]), colour: null, size };
     } else {
       counts[level] = undefined!;

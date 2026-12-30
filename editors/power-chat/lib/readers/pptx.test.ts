@@ -145,6 +145,25 @@ describe("slides", () => {
     expect(text?.paragraphs[0]).toMatchObject({ left: 4, first: -4 });
   });
 
+  it("start their lists at another number where a paragraph says so", async () => {
+    const item = (startAt?: number, level = 0) =>
+      `<a:p><a:pPr lvl="${level}"><a:buAutoNum type="arabicPeriod"${startAt === undefined ? "" : ` startAt="${startAt}"`}/></a:pPr><a:r><a:t>x</a:t></a:r></a:p>`;
+    const numbers = async (...items: string[]) =>
+      only(
+        await shapesOf(shape({ look: HERE, text: items.join("") })),
+      ).text?.paragraphs.map(({ bullet }) => bullet?.text);
+    expect(await numbers(item(), item(), item(10))).toEqual([
+      ...["1.", "2.", "10."],
+    ]);
+    // Each paragraph of a list repeats where the list starts.
+    expect(
+      await numbers(item(10), item(10), item(3, 1), item(10), item(1), item(1)),
+    ).toEqual(["10.", "11.", "3.", "12.", "1.", "2."]);
+    expect(await numbers(item(), item(1), item(5), item())).toEqual([
+      ...["1.", "2.", "5.", "6."],
+    ]);
+  });
+
   it("size a bullet in points or as a share of the text", async () => {
     const item = (size: string, sign = '<a:buChar char="•"/>') =>
       `<a:p><a:pPr>${size}${sign}</a:pPr><a:r><a:rPr sz="2000"/><a:t>Item</a:t></a:r></a:p>`;
