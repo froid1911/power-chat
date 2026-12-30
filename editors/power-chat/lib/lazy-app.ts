@@ -18,9 +18,12 @@ import {
   type ComponentType,
   createElement,
   lazy,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 import { onPhone } from "./on-phone.js";
+import { pageLoads } from "./page-loads.js";
 
 /** Somebody who didn't open the app for this long no longer gets it ahead. */
 export const USED_MS = 14 * 24 * 60 * 60_000;
@@ -44,46 +47,84 @@ const browser: Page = {
   now: () => Date.now(),
 };
 
-/** In its own styles: nothing of the app is there to say how it looks. */
-export const NotLoaded = () =>
-  createElement(
-    "div",
-    {
-      role: "alert",
-      style: {
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 16,
-        boxSizing: "border-box",
-        height: "100%",
-        padding: 32,
-        background: "#28223a",
-        color: "#a79fbb",
-        textAlign: "center",
-        font: "15px/1.6 system-ui, sans-serif",
-      },
-    },
-    "This couldn't be loaded. Look at your connection, then reload the page.",
-    createElement(
-      "button",
+/** Loads the page anew if it would load now; else false, and it stays. */
+async function reloadPage(): Promise<boolean> {
+  const loads = await pageLoads().catch(() => false);
+  if (loads) location.reload();
+  return loads;
+}
+
+/**
+ * Stands where the app should be, and shows it once it did load. In its own
+ * styles: nothing of the app is there to say how it looks.
+ */
+export function insteadOf<T extends ComponentType<any>>(
+  load: () => Promise<{ default: T }>,
+  reload = reloadPage,
+) {
+  return function NotLoaded(props: ComponentProps<T>) {
+    const [Loaded, setLoaded] = useState<T>();
+    const [trying, setTrying] = useState(false);
+    const again = (orElse: () => Promise<boolean>) => {
+      setTrying(true);
+      load().then(
+        (module) => setLoaded(() => module.default),
+        async () => setTrying(await orElse()),
+      );
+    };
+    // Connect sees no failure here, and so doesn't start another chat anew.
+    const { document } = props as { document?: { header?: { id?: string } } };
+    const id = document?.header?.id;
+    const tried = useRef(id);
+    useEffect(() => {
+      if (tried.current === id) return;
+      tried.current = id;
+      again(() => Promise.resolve(false));
+    });
+    if (Loaded) return createElement(Loaded, props);
+    return createElement(
+      "div",
       {
-        type: "button",
-        onClick: () => location.reload(),
+        role: "alert",
         style: {
-          border: 0,
-          borderRadius: 8,
-          padding: "10px 16px",
-          background: "#ffb547",
-          color: "#2a1a00",
-          cursor: "pointer",
-          font: "600 14px system-ui, sans-serif",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 16,
+          boxSizing: "border-box",
+          height: "100%",
+          padding: 32,
+          background: "#28223a",
+          color: "#a79fbb",
+          textAlign: "center",
+          font: "15px/1.6 system-ui, sans-serif",
         },
       },
-      "Reload",
-    ),
-  );
+      "This couldn't be loaded. Look at your connection, and try again.",
+      createElement(
+        "button",
+        {
+          type: "button",
+          disabled: trying,
+          // An older Chromium fails again without asking: only a new page helps.
+          onClick: () => again(reload),
+          style: {
+            border: 0,
+            borderRadius: 8,
+            padding: "10px 16px",
+            background: "#ffb547",
+            color: "#2a1a00",
+            cursor: trying ? "default" : "pointer",
+            opacity: trying ? 0.5 : 1,
+            font: "600 14px system-ui, sans-serif",
+          },
+        },
+        trying ? "Trying…" : "Try again",
+      ),
+    );
+  };
+}
 
 export function lazyWhenOpened<T extends ComponentType<any>>(
   name: string,
@@ -107,8 +148,8 @@ export function lazyWhenOpened<T extends ComponentType<any>>(
         throw error;
       },
     ));
-  // Whoever opens it again tries again. An older Chromium then fails once more
-  // without asking, and from another address there would be two of our stores.
+  // Not asked for at another address: there would be two of our stores.
+  const NotLoaded = insteadOf(fetched);
   const shown = (): Promise<{ default: ComponentType<any> }> =>
     fetched().catch((error: unknown) => {
       console.warn(`[power-chat] ${name} didn't load:`, error);
