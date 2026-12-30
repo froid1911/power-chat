@@ -334,7 +334,7 @@ export function Composer({
                       ? "You can send once the files are smaller."
                       : "You can send once the files are smaller, or choose Original."
                     : going
-                      ? "Stay here: the message goes out once the files are up. Type on to keep it."
+                      ? "Stay here: the message goes out once the files are up. To stop it, change the text or remove a file."
                       : canGoLater
                         ? "Uploading… You can send already: the message goes out once the files are up."
                         : "You can send once the files are up."}

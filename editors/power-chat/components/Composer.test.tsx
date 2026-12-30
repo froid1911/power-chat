@@ -177,6 +177,7 @@ describe("a message whose files are still on their way up", () => {
     enter();
     enter();
     expect(says()).not.toBe(before);
+    expect(says()).toContain("To stop it, change the text or remove a file.");
     expect(onSend).not.toHaveBeenCalled();
     now(done);
     layOut();
