@@ -1,6 +1,7 @@
 /** The sounds in this browser: its audio, its tabs, and its settings. */
 import { useSyncExternalStore } from "react";
 import { isHandheld } from "./active.js";
+import { isOwnWindow } from "./own-window.js";
 import {
   type CallSoundName,
   createChimer,
@@ -54,8 +55,9 @@ if (typeof window !== "undefined") {
   for (const type of ["pointerdown", "keydown"]) {
     window.addEventListener(type, unlock, { passive: true });
   }
-  // They clicked on the way here, before this was loaded.
-  if (navigator.userActivation?.hasBeenActive) unlock();
+  // They clicked on the way here, before this was loaded. The installed app may
+  // open the chat without a click: most browsers let it sound all the same.
+  if (navigator.userActivation?.hasBeenActive || isOwnWindow(window)) unlock();
 }
 
 /** Plays a sound now, as the answer to a click in the settings. */

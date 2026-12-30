@@ -319,6 +319,14 @@ describe("on a shared device", () => {
     },
   );
 
+  it("keeps the place of somebody who signed in in a tab while it was open", () => {
+    phone.user.address = undefined;
+    const app = start(phone);
+    start(phone, { mode: "browser", at: "/d/chat" }).become(ADA);
+    app.go("/d/plans");
+    expect(start(phone).first).toBe("/d/plans");
+  });
+
   it("opens a guest's own place, where nobody signs in", () => {
     phone.user.address = undefined;
     start(phone).go("/d/chat");

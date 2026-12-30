@@ -86,6 +86,17 @@ it("sounds for someone who clicked before the chat was loaded", async () => {
   expect(tones()).toBeGreaterThan(0);
 });
 
+it("sounds in the installed app, which opens the chat without a click", async () => {
+  wasUsed(false);
+  const inTab = await load();
+  expect(inTab.canChime()).toBe(false);
+  Object.assign(page, { matchMedia: () => ({ matches: true }) });
+  const { chimer } = await load();
+  chimer.chime("s", "m1");
+  await wait(500);
+  expect(tones()).toBeGreaterThan(0);
+});
+
 it("wakes audio that the browser stopped while the computer slept", async () => {
   const { chimer } = await load();
   Audio.all[0].state = "interrupted";

@@ -4,12 +4,10 @@
  * document it shows, and a start from the icon goes there before Connect makes
  * its router. Only the path is kept: a query may hold an invitation or a call.
  */
+import { isOwnWindow } from "./own-window.js";
 import { type RefusedSync, refusedAt } from "./unlock.js";
 
 const KEY = "workos:last-page:";
-/** Not "fullscreen": a browser's tab can be that too. */
-const OWN_WINDOW =
-  "(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)";
 const LOOK_MS = 2_000;
 
 /** The place, and whose it is: a person's address, or "" for a guest. */
@@ -44,8 +42,7 @@ export function openLastPage(): void {
   if (typeof window === "undefined") return;
   const page = window as unknown as Omit<Window, "ph"> & { ph?: Connect };
   const { location } = page;
-  const iPhone = page.navigator as { standalone?: boolean } | undefined;
-  const installed = iPhone?.standalone || page.matchMedia?.(OWN_WINDOW).matches;
+  const installed = isOwnWindow(window);
 
   /** Whom this window is open for: it isn't told of a sign-out in another. */
   let person = "";
@@ -107,6 +104,8 @@ export function openLastPage(): void {
     // While Connect starts, nobody went anywhere.
     if (!page.ph?.navigation || path === found) return;
     found = null;
+    // Somebody may have signed in in another window since.
+    person ||= who();
     if (who() !== person) return;
     const drive = page.ph.selectedDriveId;
     write(drive && isKeepable(path) ? { who: who(), drive, path } : null);
