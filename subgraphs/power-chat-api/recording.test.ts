@@ -596,6 +596,23 @@ describe("the text", () => {
     expect(world.heard).toBe(3);
   });
 
+  it("is still written down after an outage of more than a day", async () => {
+    world.time += GIVE_UP_MS + MINUTE;
+    await step(3);
+    expect(await row()).toMatchObject({ state: "READY", problem: null });
+    expect(await lines()).toHaveLength(3);
+  });
+
+  it("gets no more than one try after such an outage", async () => {
+    world.failWith = new TranscriptionError("It answered 400.", false);
+    world.time += GIVE_UP_MS + MINUTE;
+    await step(3);
+    expect(await row()).toMatchObject({
+      state: "INCOMPLETE",
+      problem: "It answered 400.",
+    });
+  });
+
   it("plays a line's own sound, and nothing for a made-up one", async () => {
     await step(2);
     const { deps } = world;

@@ -1079,11 +1079,15 @@ export async function transcribe(deps: RecordingDeps): Promise<boolean> {
       soon ||= file.state === "RECORDING";
       continue;
     }
-    if (row.give_up_at && Date.parse(row.give_up_at) <= now()) {
+    const canTry =
+      deps.transcribe && due(file, now()) && (paused.get(db) ?? 0) <= now();
+    // After a long outage, what was never tried gets its one try.
+    const isFirst = canTry && file.tries === 0;
+    if (row.give_up_at && Date.parse(row.give_up_at) <= now() && !isFirst) {
       await setFile(db, file, { state: "LOST" });
     } else if (!deps.transcribe) {
       await setProblem(deps, row, "Transcription isn't set up.");
-    } else if (due(file, now()) && (paused.get(db) ?? 0) <= now()) {
+    } else if (canTry) {
       await transcribeFile(deps, row, file);
       soon = true;
     }
