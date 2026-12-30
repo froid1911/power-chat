@@ -1313,6 +1313,7 @@ function readRun(
           break;
         }
         case "tab":
+        case "ptab":
           push({ kind: "TAB" });
           break;
         case "fldChar":

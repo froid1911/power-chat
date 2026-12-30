@@ -527,6 +527,25 @@ describe("paragraph and run styles", () => {
     ).toEqual([["One", "Text"], ["Two", "Same page"], ["Three"], ["Alone"]]);
   });
 
+  it("keeps the parts of a header apart that alignment tabs set", async () => {
+    const tab = (alignment: string) =>
+      `<w:r><w:ptab w:relativeTo="margin" w:alignment="${alignment}" w:leader="none"/></w:r>`;
+    const layout = await layoutOf({
+      body: `${wp("Body")}<w:sectPr><w:headerReference w:type="default" r:id="rHeader"/></w:sectPr>`,
+      rels: '<Relationship Id="rHeader" Type="header" Target="header1.xml"/>',
+      header: para(
+        run("Report") + tab("center") + run("Draft") + tab("right") + run("26"),
+      ),
+    });
+    const [header] = layout.header;
+    expect(
+      header.kind === "PARAGRAPH" &&
+        header.inlines.map((each) =>
+          each.kind === "TEXT" ? each.text : each.kind,
+        ),
+    ).toEqual(["Report", "TAB", "Draft", "TAB", "26"]);
+  });
+
   it("maps Symbol, Wingdings and private-use characters", async () => {
     const chr = (...points: number[]) => String.fromCodePoint(...points);
     const symbols = [
