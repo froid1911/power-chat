@@ -161,6 +161,15 @@ it("keeps a page's steps out of the history of the tab", () => {
   expect(native.go).not.toHaveBeenCalled();
 });
 
+it("takes a number of steps that is given as text, as a browser does", () => {
+  const { history, settle } = browser();
+  history.pushState({ at: 1 }, "", "#one");
+  history.pushState({ at: 2 }, "", "#two");
+  history.go("-1" as never);
+  settle();
+  expect(history.state).toEqual({ at: 1 });
+});
+
 it("has the chat open what a page wants to open", () => {
   const { window, parent } = browser();
   const open = window.open as (url: string) => unknown;

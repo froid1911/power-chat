@@ -118,7 +118,8 @@ export function standIns(): void {
   Object.defineProperties(History.prototype, {
     length: { get: () => steps.length },
     state: { get: () => steps[at].state },
-    go: { value: go },
+    // As a browser reads it: "-1" is a number too.
+    go: { value: (by?: unknown) => go(Math.trunc(Number(by)) || 0) },
     back: { value: () => go(-1) },
     forward: { value: () => go(1) },
     pushState: {
