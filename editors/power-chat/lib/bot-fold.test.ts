@@ -49,6 +49,29 @@ it("remembers the switch and the last 200 choices across reloads", () => {
   expect(again.open("200")).toBe(true);
 });
 
+it("keeps what another tab chose meanwhile", () => {
+  let kept: string | null = null;
+  const tab = () =>
+    createBotFolds(() => ({
+      getItem: () => kept,
+      setItem: (_, value) => {
+        kept = value;
+      },
+    }));
+  const [one, other] = [tab(), tab()];
+  one.remember("a", false);
+  one.setEnabled(false);
+  other.remember("b", true);
+  expect(tab().enabled()).toBe(false);
+  expect(tab().open("a")).toBe(false);
+  expect(tab().open("b")).toBe(true);
+  // Nothing in the tab itself jumps.
+  expect(other.enabled()).toBe(true);
+  other.setEnabled(true);
+  expect(tab().enabled()).toBe(true);
+  expect(tab().open("a")).toBe(false);
+});
+
 it("measures text and completed fields together, before and after folding", () => {
   const box = (height: number) => ({
     getBoundingClientRect: () => ({ height }),
