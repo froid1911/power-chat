@@ -173,6 +173,10 @@ const isCalendar = (section: string): boolean =>
       (/^m/.test(code ?? "") && !isMinute(codes, at)),
   );
 
+/** Days are counted from the 30th of a month, so also a zero has some. */
+const hasDays = (section: string): boolean =>
+  codesOf(tokensOf(section, DATES)).some((code) => code?.startsWith("d"));
+
 const pad = (value: number, length: number): string =>
   String(value).padStart(length, "0");
 
@@ -410,7 +414,7 @@ export function showBy(
     // Fractions show as plain numbers, without the sign that the section has.
     if (shown === general(-value) && hasSign(section)) return general(value);
     // Nothing may be left of a number after rounding.
-    const isNothing = !calendar[at] && shown === show(0);
+    const isNothing = !calendar[at] && shown === show(0) && !hasDays(section);
     return signed || isNothing ? shown : `-${shown}`;
   };
   const date = isDate(sections[0] ?? "");

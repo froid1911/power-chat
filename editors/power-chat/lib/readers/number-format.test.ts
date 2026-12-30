@@ -266,3 +266,12 @@ it("keeps the minus where the look of a section can't be shown", () => {
   expect(shown(-1e12, "[h]:mm;-[h]:mm")).toBe("-1000000000000");
   expect(shown(-1e12, "[h]:mm")).toBe("-1000000000000");
 });
+
+it("keeps the minus of days, which have no zero", () => {
+  const days = 'd" days "h:mm';
+  expect(shown(-30, days)).toBe("-30 days 0:00");
+  expect(shown(-30, `[<0]${days};${days}`)).toBe("-30 days 0:00");
+  expect(shown(-30.25, "d")).toBe("-30");
+  // Less than a minute is nothing where only minutes show.
+  expect(shown(-0.00001, "h:mm")).toBe("0:00");
+});
