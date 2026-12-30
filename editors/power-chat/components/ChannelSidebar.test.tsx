@@ -16,15 +16,15 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { ChannelSidebar } = await import("./ChannelSidebar.js");
 
-it("shows the button for a new channel where nothing can hover", () => {
-  const nothing = () => undefined;
-  const html = renderToStaticMarkup(
+const nothing = () => undefined;
+const drawn = (categories: object[]) =>
+  renderToStaticMarkup(
     <ChannelSidebar
       serverName="Team"
       state={
         {
           name: "Team",
-          categories: [{ id: "work", name: "Work" }],
+          categories,
           channels: [],
           roles: [{ id: "everyone", permissions: ["MANAGE_CHANNELS"] }],
           members: [{ id: "0xann", name: "Ann", roleIds: [] }],
@@ -51,7 +51,18 @@ it("shows the button for a new channel where nothing can hover", () => {
       onToggleDeafen={nothing}
     />,
   );
+
+it("shows the button for a new channel where nothing can hover", () => {
+  const html = drawn([{ id: "work", name: "Work" }]);
   const button = /<button[^>]*Create a channel in Work[^>]*>/.exec(html)?.[0];
   expect(button).toContain("opacity-0 ");
   expect(button).toContain("pointer-coarse:opacity-100!");
+});
+
+it("names the + for a first channel only where there is one", () => {
+  const plus = "Add one with the + next to a category.";
+  expect(drawn([{ id: "work", name: "Work" }])).toContain(plus);
+  const bare = drawn([]);
+  expect(bare).not.toContain(plus);
+  expect(bare).toContain("No channels yet. Add one in the server settings.");
 });

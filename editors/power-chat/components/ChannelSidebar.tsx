@@ -262,7 +262,10 @@ export function ChannelSidebar({
         {state.channels.length === 0 && (
           <p className="px-2 text-sm text-[var(--pc-text-3)]">
             No channels yet.
-            {manage ? " Add one with the + next to a category." : ""}
+            {manage &&
+              (state.categories.length > 0
+                ? " Add one with the + next to a category."
+                : " Add one in the server settings.")}
           </p>
         )}
       </div>
