@@ -534,7 +534,6 @@ export function createPreviews(
      * are asked for unless they are known and nothing was heard since.
      */
     show(messageId: string, content: string): () => void {
-      if (!able) return () => undefined;
       let entry = entries.get(messageId);
       if (!entry) {
         entry = {
@@ -645,11 +644,12 @@ export function createPreviews(
      * Events may have been missed, as while the live stream was down or the
      * chat closed: what is on screen is asked for once more, together, and
      * the rest when it is next shown. What was known stays until then, and
-     * an answer that is on its way is shown when it comes. After a break the
-     * Switchboard may be a newer one, which has previews and can close them.
+     * an answer that is on its way is shown when it comes. The Switchboard may
+     * be a newer one by now, which has previews: asking tells. Whether it can
+     * close them is tried anew only after a break.
      */
     catchUp(afterBreak = false): void {
-      if (afterBreak) able = true;
+      able = true;
       if (afterBreak && !can.close) {
         can.close = true;
         tell();

@@ -114,23 +114,30 @@ describe("previews", () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
-  it("are asked for anew after a break, when the server may be a newer one", async () => {
-    let isOld = true;
-    const ask = vi.fn((ids: string[]) =>
-      Promise.resolve(isOld ? null : ids.map((id) => answer(id, [A]))),
-    );
-    const previews = createPreviews(ask);
-    previews.show("1", A);
-    await soon();
-    isOld = false;
-    // Another chat opens: nothing says that anything changed.
-    previews.catchUp();
-    await soon();
-    expect(ask).toHaveBeenCalledTimes(1);
-    previews.catchUp(true);
-    await soon();
-    expect(previews.of("1")).toEqual([preview(A)]);
-  });
+  it.each([
+    ["after a break", true],
+    ["as a chat opens", false],
+  ])(
+    "are asked for anew %s: the server may be a newer one",
+    async (_, afterBreak) => {
+      let isOld = true;
+      const ask = vi.fn((ids: string[]) =>
+        Promise.resolve(isOld ? null : ids.map((id) => answer(id, [A]))),
+      );
+      const previews = createPreviews(ask);
+      previews.show("1", A);
+      await soon();
+      // Drawn once it was known that the server has none.
+      previews.show("2", A);
+      await soon();
+      expect(ask).toHaveBeenCalledTimes(1);
+      isOld = false;
+      previews.catchUp(afterBreak);
+      await soon();
+      expect(previews.of("1")).toEqual([preview(A)]);
+      expect(previews.of("2")).toEqual([preview(A)]);
+    },
+  );
 
   it("follow an edit, and keep what it didn't touch", async () => {
     const slow: Array<(a: MessageLinks[]) => void> = [];
