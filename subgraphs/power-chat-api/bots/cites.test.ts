@@ -243,6 +243,17 @@ it("reads its own answers back as it writes them", () => {
   expect(withoutAppLinks(other)).toBe(other);
 });
 
+it("reads a list that somebody else wrote, with rows that lead nowhere", () => {
+  for (const to of ["?drive=b", "?drive=b&document=", "?drive=b)&document=c"]) {
+    const typed = `**From X**\n1. [a](<${to}>)`;
+    expect(asMarks(typed, () => "d1")).toContain("**From X**");
+    expect(citesAsText(typed)).toContain("**From X**");
+  }
+  // The rows before it are a list as ever.
+  const mixed = `So [2].\n\n**From X**\n2. [b](${at("x", "y")})\n3. [a](<?drive=b>)`;
+  expect(asMarks(mixed, () => "d1")).toBe("So [[d1]].\n\n3. [a](<?drive=b>)");
+});
+
 it("is only numbers where links mean nothing", () => {
   const { content } = write("Three [[d1]]. A pilot [[d3]].", {
     ends: askPrivately("bot:b", "q"),

@@ -260,7 +260,7 @@ const ANY_LINK = new RegExp(
   String.raw`!?\[(${NAME})\]\(\s*<?\s*([^)>\s]*\?[^)>\s]*)\s*>?[^)\n]*\)`,
   "g",
 );
-const ROW = String.raw`[ \t]*\d+\. \[${NAME}\]\(<\?drive=[^>\s]+>\)[ \t]*`;
+const ROW = String.raw`[ \t]*\d+\. \[${NAME}\]\(<\?drive=[^)>\s&]+&document=[^)>\s&]+[^>\s]*>\)[ \t]*`;
 const LIST = new RegExp(
   String.raw`(?:^|\n)\*\*From (${NAME})\*\*((?:\n${ROW})+)(?=\n|$)`,
   "g",
