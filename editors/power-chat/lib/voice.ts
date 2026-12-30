@@ -31,6 +31,7 @@ import {
   loadMicStages,
   type MicPipeline,
 } from "./mic-pipeline.js";
+import { createScreenOn } from "./screen-on.js";
 import type { RoomSoundName } from "./sound.js";
 import {
   keptRoute,
@@ -294,6 +295,10 @@ export function createVoice({
 
   const inCall = () =>
     state.phase === "connected" || state.phase === "reconnecting";
+
+  // A dark screen stops the microphone on Android.
+  const keepScreenOn = createScreenOn();
+  listeners.add(() => keepScreenOn(inCall()));
 
   // ── presence ────────────────────────────────────────────────────────────
 
