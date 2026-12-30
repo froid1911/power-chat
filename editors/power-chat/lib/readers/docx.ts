@@ -1362,7 +1362,11 @@ function noteMark(
   const element =
     kind === "footnote" ? run.footnotes.get(id) : run.endnotes.get(id);
   if (!element) return null;
-  if (run.noteRefs.length >= DOCX_MOST_BLOCKS) {
+  // A mark that finds no room in the text has no note either.
+  if (
+    run.noteRefs.length >= DOCX_MOST_BLOCKS ||
+    run.state.parts >= DOCX_MOST_PARTS
+  ) {
     run.state.cut = true;
     return null;
   }

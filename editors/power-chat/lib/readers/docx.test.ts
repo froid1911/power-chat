@@ -2332,4 +2332,16 @@ describe("what Word shows and a simple reader would lose", () => {
     for (const { notes } of [most, more])
       expect(notes).toHaveLength(DOCX_MOST_BLOCKS);
   });
+
+  it("lists no notes for marks that were left out", async () => {
+    const mark = '<w:r><w:footnoteReference w:id="1"/></w:r>';
+    const layout = await layoutOf({
+      body: para(
+        `${mark}<w:r>${"<w:tab/>".repeat(DOCX_MOST_PARTS)}</w:r>${mark}`,
+      ),
+      footnotes: '<w:footnote w:id="1"/>',
+    });
+    expect(layout.cut).toBe(true);
+    expect(layout.notes.map(({ label }) => label)).toEqual(["1"]);
+  });
 });
