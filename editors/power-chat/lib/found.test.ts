@@ -17,12 +17,24 @@ it("begins shortly before the word in a long line", () => {
   const found = fromFound(`${"word ".repeat(100)}call now`, ["call"]);
   expect(found).toMatch(/^… word (word )*call now$/);
   expect(found.length).toBeLessThan(70);
-  const [one] = [fromFound(`${"x".repeat(300)}call`, ["call"])];
+  const [one] = [fromFound(`${"x".repeat(300)}-call`, ["call"])];
   expect(one).toContain("call");
 });
 
 it("takes the words as they are", () => {
   expect(fromFound(`${"a\n".repeat(9)}c++ (new)`, ["c++"])).toBe("… c++ (new)");
+});
+
+it("begins at the beginning of a word, where the server finds it", () => {
+  const text = `The party starts.${"\nand more".repeat(9)}\nModern art`;
+  expect(fromFound(text, ["art"])).toBe("… Modern art");
+  expect("party art_art".split(anyOf(["art"]))).toEqual([
+    "party ",
+    "art",
+    "_",
+    "art",
+    "",
+  ]);
 });
 
 it("looks for words as they are written, without the signs around them", () => {

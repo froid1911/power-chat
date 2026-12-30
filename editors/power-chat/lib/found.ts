@@ -27,10 +27,13 @@ export const wordsOf = (query: string): string[] =>
       (word) => /[\p{L}\p{N}_](?:.*[\p{L}\p{N}_])?/su.exec(word)?.[0] ?? [],
     );
 
-/** Finds any of these words, in a group of its own. */
+/**
+ * Finds any of these words, in a group of its own: only where a word begins,
+ * as the server does.
+ */
 export const anyOf = (words: string[]) =>
   new RegExp(
-    `(${words
+    `(?<![\\p{L}\\p{N}])(${words
       .map((word) =>
         word
           .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -38,7 +41,7 @@ export const anyOf = (words: string[]) =>
           .replace(/['’]/g, "['’]"),
       )
       .join("|")})`,
-    "gi",
+    "giu",
   );
 
 /** "1 message, found in 2.0 ms". */
