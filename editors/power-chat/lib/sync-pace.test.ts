@@ -129,15 +129,9 @@ describe("the pace at which Connect asks for news", () => {
     p.pace.apply();
     expect([chat.ms(), issues.ms()]).toEqual([AWAY_MS, AWAY_MS]);
     p.scene.hidden = false;
-    p.pace.apply();
-    p.pace.pull();
+    p.pace.pull(undefined, p.pace.apply());
     expect([chat.ms(), issues.ms()]).toEqual([SLOW_MS, 2000]);
-    expect(p.pulls.sort()).toEqual([
-      "remote-chat",
-      "remote-chat",
-      "remote-issues",
-      "remote-issues",
-    ]);
+    expect(p.pulls.sort()).toEqual(["remote-chat", "remote-issues"]);
   });
 
   it("keeps a drive fast while something written here waits for the server's answer", () => {

@@ -63,16 +63,16 @@ export function runSyncPace(): () => void {
   });
   let wasHidden = document.hidden;
   const look = () => {
-    pace.apply();
-    if (wasHidden && !document.hidden) pace.pull();
+    const asked = pace.apply();
+    if (wasHidden && !document.hidden) pace.pull(undefined, asked);
     wasHidden = document.hidden;
   };
   const onPull = (event: Event) => {
     const driveId = (event as CustomEvent<{ driveId?: unknown }>).detail
       ?.driveId;
     // An app that asks may have opened or closed since the last look.
-    pace.apply();
-    pace.pull(typeof driveId === "string" ? driveId : undefined);
+    const asked = pace.apply();
+    pace.pull(typeof driveId === "string" ? driveId : undefined, asked);
   };
   const ends = [
     subscribeToPHValue("selectedDriveId", look),

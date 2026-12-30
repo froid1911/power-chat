@@ -18,7 +18,7 @@
 export const SLOW_MS = 30_000;
 /** Every drive of a page that isn't seen. Chat, calls and reminders have their own streams. */
 export const AWAY_MS = 60_000;
-/** Back in view, or woken: not more often than this for the drives that aren't open. */
+/** Asked for all drives: not more often than this. A pace that gets faster asks by itself. */
 const PULL_ALL_MS = 10_000;
 
 type Poller = {
@@ -128,8 +128,10 @@ export function createSyncPace(deps: {
     );
   };
 
-  function apply(): void {
-    if (stopped) return;
+  /** Sets every pace. Returns the remotes it asked for news as they got faster. */
+  function apply(): Set<string> {
+    const asked = new Set<string>();
+    if (stopped) return asked;
     const scene = deps.scene();
     const seen = new Set<string>();
     for (const [sync, remote, poller] of paced()) {
@@ -147,7 +149,10 @@ export function createSyncPace(deps: {
       if (want === is) continue;
       poller.setIntervalMs(want);
       // The wait that runs was started with the old pause: a pull ends it.
-      if (want < is) sync.triggerPull(name);
+      if (want < is) {
+        sync.triggerPull(name);
+        asked.add(name);
+      }
     }
     for (const name of [...watched.keys()]) {
       if (seen.has(name)) continue;
@@ -156,18 +161,24 @@ export function createSyncPace(deps: {
       own.delete(name);
       set.delete(name);
     }
+    return asked;
   }
 
-  /** Asks now: one drive, or all of them (those not more often than every ten seconds). */
-  function pull(driveId?: string): void {
+  /**
+   * Asks now: one drive, or all of them (those not more often than every ten
+   * seconds), but for the remotes that `apply` has `asked` just before.
+   */
+  function pull(driveId?: string, asked?: Set<string>): void {
     if (stopped) return;
     if (driveId === undefined) {
       if (now() - pulledAllAt < PULL_ALL_MS) return;
       pulledAllAt = now();
     }
     for (const [sync, remote] of paced()) {
+      const { name } = remote.meta;
+      if (asked?.has(name)) continue;
       if (driveId === undefined || drive(remote) === driveId)
-        sync.triggerPull(remote.meta.name);
+        sync.triggerPull(name);
     }
   }
 
