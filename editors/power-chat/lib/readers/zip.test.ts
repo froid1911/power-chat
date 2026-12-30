@@ -38,6 +38,30 @@ describe("a ZIP file", () => {
     expect(openZip(longer).entries).toHaveLength(1);
   });
 
+  it("finds its list where only the larger end record says the place", () => {
+    const bytes = makeZip({ "a.txt": "a", "b.txt": "b" });
+    const end = bytes.length - 22;
+    const list = new DataView(bytes.buffer).getUint32(end + 16, true);
+    const large = (place: number, record = end) => {
+      const longer = new Uint8Array(bytes.length + 76);
+      longer.set(bytes.subarray(0, end));
+      longer.set(bytes.subarray(end), end + 76);
+      const view = new DataView(longer.buffer);
+      view.setUint32(end, 0x06064b50, true);
+      view.setBigUint64(end + 48, BigInt(place), true);
+      view.setUint32(end + 56, 0x07064b50, true);
+      view.setBigUint64(end + 64, BigInt(record), true);
+      view.setUint32(end + 76 + 16, 0xffffffff, true);
+      return longer;
+    };
+    expect(openZip(large(list)).entries.map(({ path }) => path)).toEqual([
+      ...["a.txt", "b.txt"],
+    ]);
+    // Places that aren't in the file.
+    for (const wrong of [large(2 ** 60), large(list, 2 ** 60), large(list, 0)])
+      expect(() => openZip(wrong)).toThrow(/damaged/);
+  });
+
   it("reads names from before UTF-8", () => {
     const rawName = Uint8Array.from([0x9a, 0x62, 0x65, 0x72, 0x2e, 0x6d, 0x64]);
     const old = openZip(makeZip({ x: { content: "a", rawName } }));

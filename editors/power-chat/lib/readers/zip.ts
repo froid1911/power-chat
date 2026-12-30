@@ -37,6 +37,9 @@ export const MOST_ENTRIES = 10_000;
 const END = 0x06054b50;
 const LISTED = 0x02014b50;
 const LOCAL = 0x04034b50;
+/** The larger end of a ZIP64, and what says where that is. */
+const LARGE_END = 0x06064b50;
+const LARGE_END_AT = 0x07064b50;
 /** The list of files ends with up to 64 KB of comment. */
 const LONGEST_END = 22 + 0xffff;
 
@@ -75,6 +78,17 @@ function endOf(view: DataView): number {
   return -1;
 }
 
+/** Where the list begins. With very many files, only the larger end may say it. */
+function listIn(view: DataView, end: number): number {
+  const said = view.getUint32(end + 16, true);
+  if (said !== 0xffffffff || end < 20) return said;
+  if (view.getUint32(end - 20, true) !== LARGE_END_AT) return said;
+  const at = Number(view.getBigUint64(end - 12, true));
+  return at + 56 <= end && view.getUint32(at, true) === LARGE_END
+    ? Number(view.getBigUint64(at + 48, true))
+    : said;
+}
+
 /** Sizes over 4 GB, or that weren't known in time, are in an extra field. */
 function largeSizes(extra: DataView, wanted: boolean[]): Array<number | null> {
   for (let at = 0; at + 4 <= extra.byteLength;) {
@@ -102,7 +116,7 @@ export function openZip(bytes: Uint8Array): Zip {
   const view = viewOf(bytes);
   const end = endOf(view);
   if (end === -1) throw new Unreadable(BROKEN);
-  const listAt = view.getUint32(end + 16, true);
+  const listAt = listIn(view, end);
   const entries: Packed[] = [];
   let cut = false;
   let at = listAt;
