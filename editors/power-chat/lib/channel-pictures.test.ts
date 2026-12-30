@@ -46,11 +46,17 @@ const after = async (error: Error) => {
   return now;
 };
 
-it("stay when loading them again fails", async () => {
-  const now = await after(new ChatApiError("Try again.", "UNREACHABLE"));
-  expect(now?.byId.get("general")).toBe("data:one");
-});
+it.each(["UNREACHABLE", "UNAVAILABLE", "SIGNED_OUT"])(
+  "stay when loading them again fails: %s",
+  async (code) => {
+    const now = await after(new ChatApiError("Try again.", code));
+    expect(now?.byId.get("general")).toBe("data:one");
+  },
+);
 
-it("go when the server refuses them", async () => {
-  expect(await after(new ChatApiError("No.", "FORBIDDEN"))).toBeNull();
-});
+it.each(["FORBIDDEN", "BANNED"])(
+  "go when the server refuses them: %s",
+  async (code) => {
+    expect(await after(new ChatApiError("No.", code))).toBeNull();
+  },
+);

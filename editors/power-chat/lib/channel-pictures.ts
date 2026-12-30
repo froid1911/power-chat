@@ -15,6 +15,12 @@ type Pictures = {
   save: (channelId: string, picture: string | null) => Promise<void>;
 };
 
+/** A login or a look at who may read can fail for a moment. */
+const mayPass = (error: unknown) =>
+  ["SIGNED_OUT", "UNAVAILABLE"].includes(
+    (error as { code?: string }).code ?? "",
+  );
+
 export const ChannelPictures = createContext<Pictures | null>(null);
 
 export function useChannelPictures(state: ServerState): Pictures | null {
@@ -49,7 +55,7 @@ export function useChannelPictures(state: ServerState): Pictures | null {
       .catch((error: unknown) => {
         // Whoever is refused keeps none; after any other failure, what was
         // loaded still holds.
-        if (alive && isRefusal(error)) setLoaded(null);
+        if (alive && isRefusal(error) && !mayPass(error)) setLoaded(null);
       });
     return () => {
       alive = false;
