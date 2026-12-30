@@ -99,7 +99,7 @@ export function MeetingsSettings({
             <select
               aria-label="Vault"
               className={smallSelect}
-              value={target?.id}
+              value={vault.driveId ?? target?.id}
               disabled={busy}
               onChange={(e) => {
                 if (on) turnOn(e.target.value);
