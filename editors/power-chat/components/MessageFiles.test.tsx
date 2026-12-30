@@ -96,3 +96,35 @@ describe("a picture whose file can't be loaded", () => {
     expect(await picture.pass()).toContain("img");
   });
 });
+
+describe("a file whose message is on its way", () => {
+  it("is asked for once the server has it: a picture", async () => {
+    const message = messageOf(fileOf("a.png", "image/png"), { pending: true });
+    const picture = show(message);
+    expect(await picture.pass()).toEqual(["button", "span"]);
+    expect(api.fetchFile).not.toHaveBeenCalled();
+    api.fetchFile.mockResolvedValue(new Blob(["x"]));
+    picture.change({ message: { ...message, pending: false } });
+    expect(await picture.pass()).toContain("img");
+  });
+
+  it("shows at once from the sender's own copy", async () => {
+    const file = fileOf("a.png", "image/png");
+    seedFileUrl(file.ref, "blob:own");
+    expect(hasFile(file.ref)).toBe(true);
+    const picture = show(messageOf(file, { pending: true }));
+    expect(await picture.pass()).toContain("img");
+  });
+
+  it("is asked for once the server has it: the still of a video", async () => {
+    const message = messageOf(fileOf("a.mp4", "video/mp4"), { pending: true });
+    const video = show(message);
+    videoFrame.mockRejectedValue(new Error("404"));
+    await video.pass();
+    videoFrame.mockResolvedValue({ url: "data:still", seconds: 5 });
+    video.change({ message: { ...message, pending: false } });
+    await video.pass();
+    const still = video.find(({ props }) => props.src === "data:still");
+    expect(still).toBeDefined();
+  });
+});

@@ -303,7 +303,9 @@ function Picture({
   const open = useContext(OpenPicture);
   const [ref, near] = useNear<HTMLElement>();
   const [broken, setBroken] = useState(false);
-  const { url, error } = useFile(message, file, near && !broken);
+  // The server hands a file out once it has the message.
+  const there = !message.pending || hasFile(file.ref);
+  const { url, error } = useFile(message, file, near && there && !broken);
   if (broken || error)
     return (
       <div ref={ref} className="max-w-full">
@@ -343,8 +345,10 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
   const [still, setStill] = useState<Still | null | undefined>(undefined);
   const { width, height, sizeBytes: size, id, ref: content } = file;
   const messageId = message.id;
+  // The server hands a file out once it has the message.
+  const sent = !message.pending && !message.failed;
   useEffect(() => {
-    if (!near || !path) return;
+    if (!near || !path || !sent) return;
     const controller = new AbortController();
     const { signal } = controller;
     const key = stillKey(api.fileUrl(path, messageId, id), { ref: content });
@@ -370,7 +374,7 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
       release();
       setStill((previous) => (previous === null ? null : undefined));
     };
-  }, [api, path, messageId, id, content, size, near]);
+  }, [api, path, messageId, id, content, size, near, sent]);
   const player = useRef<HTMLVideoElement>(null);
   const [load, setLoad] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -458,7 +462,7 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
   return (
     <div ref={ref} className="max-w-full" style={{ width: box.width }}>
       <div
-        className={`pc-video relative overflow-hidden rounded-lg bg-[var(--pc-side)] text-white ${near && path && still === undefined ? "pc-shimmer" : ""}`}
+        className={`pc-video relative overflow-hidden rounded-lg bg-[var(--pc-side)] text-white ${near && path && sent && still === undefined ? "pc-shimmer" : ""}`}
         style={{ aspectRatio: box.width / box.height }}
         data-active={active || undefined}
         data-idle={(active && idle && !paused) || undefined}
