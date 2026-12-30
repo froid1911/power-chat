@@ -84,6 +84,8 @@ export function Reactions({
       reaction.emoji,
     );
   const asked = message.reactions.find((r) => r.emoji === tip?.emoji);
+  // Its button went with it, and the mouse never left that.
+  if (tip && !asked) setTip(null);
   return (
     <div className="mt-1 flex flex-wrap gap-1">
       {message.reactions.map((reaction) => {
