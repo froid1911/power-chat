@@ -404,16 +404,19 @@ export async function setCall(
 
 // ── reactions ─────────────────────────────────────────────────────────────
 
-const signs = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** What Unicode lists as one emoji: anything else joined shows as a row. */
+const LISTED = new RegExp("^\\p{RGI_Emoji}$", "v");
 
 /** Whether it is one emoji, and nothing else that would show to everyone. */
 export function isEmoji(text: string): boolean {
-  return (
-    text.length <= 32 &&
-    [...signs.segment(text)].length === 1 &&
-    /^(?:\p{Extended_Pictographic}|\p{Emoji_Component})+$/u.test(text) &&
-    /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|\u20e3/u.test(text)
+  if (text.length > 32) return false;
+  // Many leave out the sign that asks for the colourful form.
+  const bare = text.replaceAll("\ufe0f", "");
+  const full = bare.replace(
+    /(?!\p{Emoji_Presentation})\p{Emoji}(?!\p{Emoji_Modifier})/gu,
+    "$&\ufe0f",
   );
+  return /^\p{Extended_Pictographic}$/u.test(bare) || LISTED.test(full);
 }
 
 /** Lets each person do something so often in a while, and no more. */

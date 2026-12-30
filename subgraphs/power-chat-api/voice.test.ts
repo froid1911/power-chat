@@ -533,9 +533,18 @@ describe("joining", () => {
 });
 
 describe("reactions in a call", () => {
-  it.each(["👍", "❤️", "👩‍💻", "👋🏽", "🇩🇪", "1️⃣"])("may be %s", (emoji) =>
-    expect(isEmoji(emoji)).toBe(true),
-  );
+  it.each([
+    "👍",
+    "❤️",
+    "❤",
+    "👩‍💻",
+    "👋🏽",
+    "🇩🇪",
+    "1️⃣",
+    // Without the sign for the colourful form, as some keyboards send it.
+    "❤\u200d🔥",
+    "🏳\u200d🌈",
+  ])("may be %s", (emoji) => expect(isEmoji(emoji)).toBe(true));
   it.each([
     "",
     "1",
@@ -551,6 +560,9 @@ describe("reactions in a call", () => {
     "555👍",
     "1️⃣2️⃣",
     "👍#*",
+    "👍\u200d👎\u200d😀",
+    "👍🏻🏼🏽",
+    "🇽🇽",
   ])("may not be %j", (text) => expect(isEmoji(text)).toBe(false));
   it("may be every emoji the app offers", () => {
     const refused = EMOJI_GROUPS.flatMap((group) => group.emojis)
