@@ -59,6 +59,7 @@ const panel = (query: string, contents: string[], total: number) => {
   return renderToStaticMarkup(
     <SearchPanel
       query={query}
+      round={1}
       state={{ channels: [], members: [] } as unknown as ServerState}
       onClose={() => undefined}
       onJump={() => undefined}

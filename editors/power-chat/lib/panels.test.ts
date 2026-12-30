@@ -29,3 +29,10 @@ it("shows or hides the members as their button says", () => {
   expect(SERVER).toContain("membersOpen={membersInSight}");
   expect(SERVER).toContain("setMembersOpen(!membersInSight)");
 });
+
+it("searches again for the same words, in a channel and a conversation", () => {
+  for (const file of [SERVER, TALKS]) {
+    expect(file).toMatch(/onSearch=\{[^}]*setSearchRound\(\(n\) => n \+ 1\);/);
+    expect(file).toContain("round={searchRound}");
+  }
+});

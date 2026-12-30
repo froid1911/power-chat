@@ -383,6 +383,7 @@ function OpenTalk({
   const other = otherIn(talk, me.id);
   const [managing, setManaging] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
+  const [searchRound, setSearchRound] = useState(0);
   const openTask = useCallback(
     (id: string | null) => {
       if (id) setQuery(null);
@@ -452,6 +453,7 @@ function OpenTalk({
         onSearch={(words) => {
           onTask(null);
           setQuery(words);
+          setSearchRound((n) => n + 1);
         }}
         taskId={taskId}
         onTask={openTask}
@@ -533,6 +535,7 @@ function OpenTalk({
           <SearchPanel
             key={query}
             query={query}
+            round={searchRound}
             state={state}
             onClose={() => setQuery(null)}
             onJump={(_channelId, messageId) => {

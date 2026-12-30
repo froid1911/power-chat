@@ -35,11 +35,14 @@ function highlight(text: string, words: string[]): ReactNode[] {
 
 export function SearchPanel({
   query,
+  round,
   state,
   onClose,
   onJump,
 }: {
   query: string;
+  /** Another one asks again, also for the same words. */
+  round: number;
   state: ServerState;
   onClose: () => void;
   onJump: (channelId: string, messageId: string) => void;
@@ -54,6 +57,7 @@ export function SearchPanel({
 
   useEffect(() => {
     let alive = true;
+    setError(null);
     api
       .search(serverId, query)
       .then((r) => alive && setResult(r))
@@ -61,7 +65,7 @@ export function SearchPanel({
     return () => {
       alive = false;
     };
-  }, [api, serverId, query]);
+  }, [api, serverId, query, round]);
 
   return (
     <aside

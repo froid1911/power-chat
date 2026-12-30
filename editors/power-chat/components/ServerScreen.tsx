@@ -143,6 +143,7 @@ export function ServerScreen({
   const [membersOpen, setMembersOpen] = useStored("power-chat:members", true);
   const [scaleOpen, setScaleOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  const [searchRound, setSearchRound] = useState(0);
   const [jumpRequest, setJumpRequest] = useState<string | null>(null);
   /** The direct conversation that is open, over the channel. */
   const talkId = here.talkId;
@@ -695,6 +696,7 @@ export function ServerScreen({
     <SearchPanel
       key={searchQuery}
       query={searchQuery}
+      round={searchRound}
       state={state}
       onClose={() => setSearchQuery(null)}
       onJump={openMessage}
@@ -901,6 +903,7 @@ export function ServerScreen({
               setScaleOpen(false);
               setRoom(null);
               setSearchQuery(q);
+              setSearchRound((n) => n + 1);
             }}
             taskId={taskId}
             onTask={openTask}
