@@ -126,6 +126,24 @@ describe("slides", () => {
     expect(wordsIn(shapes)).toEqual(["The company", "Mine"]);
   });
 
+  it("take false for 0 where they or the drawings of their master are off", async () => {
+    const slide = (attributes: string, text: string) =>
+      `<p:sld xmlns:a="a" xmlns:p="p" ${attributes}><p:cSld><p:spTree>${shape({ look: HERE, text: runs(text) })}</p:spTree></p:cSld></p:sld>`;
+    const { slides } = await read({
+      slides: ["", "", ""],
+      master: shape({ look: HERE, text: runs("The company") }),
+      parts: {
+        "ppt/slides/slide1.xml": slide('show="false"', "Secret"),
+        "ppt/slides/slide2.xml": slide('showMasterSp="false"', "Bare"),
+        "ppt/slides/slide3.xml": slide('show="true"', "Full"),
+      },
+    });
+    expect(slides.map(({ shapes }) => wordsIn(shapes))).toEqual([
+      ["Bare"],
+      ["The company", "Full"],
+    ]);
+  });
+
   it("number their lists, and start again after a break", async () => {
     const item = (text: string, bullet: string, level = 0) =>
       `<a:p><a:pPr lvl="${level}" marL="400000" indent="-400000">${bullet}</a:pPr><a:r><a:t>${text}</a:t></a:r></a:p>`;

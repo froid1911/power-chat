@@ -216,6 +216,8 @@ const share = (value: string | undefined): number | undefined => {
   return value.trim().endsWith("%") ? parsed / 100 : parsed / 100_000;
 };
 const isOn = (value: string | undefined) => value === "1" || value === "true";
+/** For what is on where a file says nothing. */
+const isOff = (value: string | undefined) => value === "0" || value === "false";
 /** The first element down this way, or null. */
 const down = (
   from: Maybe<XmlElement>,
@@ -1567,11 +1569,11 @@ export async function readPptx(zip: Zip): Promise<Slides> {
     }
     const slide = partFrom(links.get(attributes["r:id"] ?? "")?.path, file);
     // Whoever made it has hidden this one.
-    if (!slide || slide.root.attributes.show === "0") continue;
+    if (!slide || isOff(slide.root.attributes.show)) continue;
     const setting = settingOf(slide, file, first + i);
     const { layout, master } = setting;
     const shows = (part: Part | null) =>
-      part?.root.attributes.showMasterSp !== "0";
+      !isOff(part?.root.attributes.showMasterSp);
     const decor = (part: Part | null) =>
       part ? shapesIn(part.shapes, part, setting, scale, true) : [];
     slides.push({
