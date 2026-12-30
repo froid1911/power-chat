@@ -324,3 +324,24 @@ it("says that nobody answered only once the answer can be there", () => {
   expect(during).not.toContain("Nobody answered.");
   expect(room(now.task)).toContain("Nobody answered.");
 });
+
+it("has a bot in its own colour, at a task as at a job", () => {
+  hooks.opens = true;
+  now.task = task();
+  now.jobs = [
+    {
+      ...{ id: "j1", botId: "bot:1", serverId: "s", channelId: "general" },
+      ...{ title: "Weekly numbers", task: "Sum up", when: newWhen() },
+      ...{ nextAt: null, lastAt: null, lastResult: null, lastWhy: null },
+      ...{ lastMessageId: null, state: "ON", pausedWhy: null, running: false },
+      ...{ madeBy: "0x1", madeByName: "Tom", mayChange: false },
+      madeAt: "2026-12-26T10:00:00.000Z",
+    },
+  ];
+  const html = renderToStaticMarkup(
+    <ChannelJobs channelId="general" notify={nothing} onJump={nothing} />,
+  );
+  const faces = html.match(/radial-gradient\([^"]*/g);
+  expect(faces).toHaveLength(2);
+  for (const face of faces ?? []) expect(face).toContain("#112233");
+});

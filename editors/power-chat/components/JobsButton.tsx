@@ -199,7 +199,8 @@ function Task({
   onJump: (messageId: string) => void;
 }) {
   const nameOf = useNames();
-  const name = nameOf(task.botId, useBotFaces().get(task.botId)?.name ?? "Bot");
+  const face = useBotFaces().get(task.botId);
+  const name = nameOf(task.botId, face?.name ?? "Bot");
   return (
     <li>
       <button
@@ -208,7 +209,7 @@ function Task({
         className="flex w-full gap-3 rounded-lg bg-[var(--pc-chat)] p-3 text-left hover:bg-[var(--pc-hover)]"
         onClick={() => onJump(task.messageId)}
       >
-        <Avatar userId={task.botId} name={name} size={32} />
+        <Avatar userId={task.botId} name={name} color={face?.color} size={32} />
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-semibold break-words">
             {task.title}
