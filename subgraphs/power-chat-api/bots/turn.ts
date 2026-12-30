@@ -199,13 +199,20 @@ export function placeFor(
 }
 
 /** A name without folders and other surprises. */
-export const fileNamed = (name: string) =>
-  plainName(name)
+export const fileNamed = (name: string) => {
+  const plain = plainName(name)
     .replace(/[\p{C}/\\:*?"<>|]+/gu, "-")
-    .replace(/^[.\s-]+|[.\s]+$/g, "")
-    .slice(0, 120)
-    // Not half of an emoji.
-    .replace(/[\uD800-\uDBFF]$/, "");
+    .replace(/^[.\s-]+|[.\s]+$/g, "");
+  // A long one keeps its ending, which says what kind of file it is.
+  const end = /\.\w{1,10}$/.exec(plain)?.[0] ?? "";
+  return (
+    plain
+      .slice(0, plain.length - end.length)
+      .slice(0, 120 - end.length)
+      // Not half of an emoji.
+      .replace(/[\uD800-\uDBFF]$/, "") + end
+  );
+};
 
 export class Turn {
   readonly files: MadeFile[] = [];

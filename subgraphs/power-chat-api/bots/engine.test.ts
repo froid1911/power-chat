@@ -870,6 +870,33 @@ describe("what it posts", () => {
     expect((await all.bots.list(all.by("ann")))[0].spentTodayUsd).toBe(0.05);
   });
 
+  it("keeps the ending of a file with a very long name", async () => {
+    const { post } = await answer("Here you go", async ({ call }) => {
+      for (const end of ["html", "geojson"]) {
+        const fileName = `${"long ".repeat(23)}na.${end}`;
+        await call("make_file", { fileName, content: "{}" });
+      }
+    });
+    const names = post?.files.map(({ fileName }) => fileName) ?? [];
+    expect(names.map((name) => name.split(".")[1])).toEqual([
+      "html",
+      "geojson",
+    ]);
+    for (const name of names) expect(name.length).toBeLessThanOrEqual(120);
+  });
+
+  it("cuts a long name before an emoji and keeps its ending", async () => {
+    const { post } = await answer("Here you go", ({ call }) =>
+      call("make_file", {
+        fileName: `${"a".repeat(114)}\u{1F600}.html`,
+        content: "{}",
+      }),
+    );
+    expect(post?.files.map(({ fileName }) => fileName)).toEqual([
+      `${"a".repeat(114)}.html`,
+    ]);
+  });
+
   it("counts what a picture cost that didn't come", async () => {
     const all = await standIn();
     await all.make();
