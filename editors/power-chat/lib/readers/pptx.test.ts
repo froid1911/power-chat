@@ -672,6 +672,33 @@ describe("odd and hostile slides", () => {
     expect([long.slides.length, long.cut]).toEqual([300, true]);
   });
 
+  it("say so when they leave out some of a table, also of an empty one", async () => {
+    const table = (rows: number, cells: number) =>
+      `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></p:xfrm><a:graphic><a:graphicData uri="table"><a:tbl>${`<a:tr h="1">${"<a:tc/>".repeat(cells)}</a:tr>`.repeat(rows)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+    const shown = async (...tables: string[]) => {
+      const { slides, cut } = await read({ slides: tables });
+      const rows = slides.flatMap(({ shapes }) =>
+        shapes.flatMap((each) => each.table?.rows ?? []),
+      );
+      return {
+        ...{ cut, rows: rows.length },
+        cells: rows.flatMap(({ cells }) => cells).length,
+      };
+    };
+    expect(await shown(table(500, 5))).toEqual({
+      ...{ cut: false, rows: 500, cells: 2500 },
+    });
+    expect(await shown(table(501, 5))).toEqual({
+      ...{ cut: true, rows: 500, cells: 2500 },
+    });
+    expect(await shown(table(1, 100))).toMatchObject({ cut: false });
+    expect(await shown(table(1, 101))).toMatchObject({ cut: true, cells: 100 });
+    const many = await shown(table(500, 100).repeat(2), table(500, 100));
+    expect(many.cut).toBe(true);
+    expect(many.cells).toBeGreaterThan(30_000);
+    expect(many.cells).toBeLessThanOrEqual(40_000);
+  });
+
   it("say so when there is nothing to show", async () => {
     await expect(read({ slides: [] })).rejects.toThrow(
       "There are no slides in this file.",

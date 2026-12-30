@@ -148,6 +148,8 @@ const MOST_SHAPES = 20_000;
 const MOST_LETTERS = 2_000_000;
 /** Paragraphs, and pieces of text in them. */
 const MOST_PIECES = 40_000;
+/** Cells of tables, also empty ones, and their rows. */
+const MOST_CELLS = 40_000;
 const PICTURES: Partial<Record<string, string>> = {
   png: "image/png",
   jpg: "image/jpeg",
@@ -191,6 +193,7 @@ type File = {
   shapes: number;
   letters: number;
   pieces: number;
+  cells: number;
   cut: boolean;
   usual: XmlElement | null;
   tables: Map<string, XmlElement>;
@@ -1250,12 +1253,20 @@ function tableOf(
   setting: Setting,
   scale: Scale,
 ): NonNullable<SlideShape["table"]> {
+  const { file } = setting;
   const look = childNamed(table, "tblPr");
   const id = childNamed(look, "tableStyleId");
   const named = id ? textOf(id).trim().toLowerCase() : "";
-  const style = setting.file.tables.get(named) ?? usualStyle(named);
+  const style = file.tables.get(named) ?? usualStyle(named);
   const has = (name: string) => isOn(look?.attributes[name]);
-  const rows = childrenNamed(table, "tr").slice(0, 500);
+  const all = childrenNamed(table, "tr");
+  const rows = all.slice(0, 500).filter((row) => {
+    const cells = childrenNamed(row, "tc").length;
+    if (cells > 100) file.cut = true;
+    file.cells += 1 + Math.min(100, cells);
+    return file.cells <= MOST_CELLS;
+  });
+  if (rows.length < all.length) file.cut = true;
   const widths = childrenNamed(
     childNamed(table, "tblGrid") ?? table,
     "gridCol",
@@ -1537,7 +1548,7 @@ export async function readPptx(zip: Zip): Promise<Slides> {
   const high = Math.max(1, number(size?.cy) ?? 6_858_000);
   const file: File = {
     ...{ parts, width, known: new Map(), used: new Set(), cut: false },
-    ...{ shapes: 0, letters: 0, pieces: 0 },
+    ...{ shapes: 0, letters: 0, pieces: 0, cells: 0 },
     usual: childNamed(presentation, "defaultTextStyle"),
     tables: new Map(
       childrenNamed(
