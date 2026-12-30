@@ -52,6 +52,8 @@ const MOST = MAX_MESSAGE_LENGTH * 2;
 /** Discord takes 10 embeds, Slack 50 blocks. */
 const MAX_PARTS = 50;
 const MAX_COMMITS = 5;
+/** How far Slack moves a list in. */
+const MAX_INDENT = 8;
 /** How much of what a stranger wrote is shown. */
 const EXCERPT = 300;
 const EXCERPT_LINES = 6;
@@ -79,8 +81,8 @@ const fieldsIn = (value: unknown): Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Fields)
     : {};
-const listIn = (value: unknown): Fields[] =>
-  Array.isArray(value) ? value.slice(0, MAX_PARTS).map(fieldsIn) : [];
+const listIn = (value: unknown, most = MAX_PARTS): Fields[] =>
+  Array.isArray(value) ? value.slice(0, most).map(fieldsIn) : [];
 const lines = (...parts: string[]) => parts.filter(Boolean).join("\n");
 
 // ── words of strangers ────────────────────────────────────────────────────
@@ -221,6 +223,107 @@ function slackObject(value: unknown): string {
   return type === "plain_text" ? wordsInLines(textIn(text)) : slackText(text);
 }
 
+/** With its blanks, which stand between one piece and the next. */
+const asWritten = (value: unknown) =>
+  typeof value === "string" ? visible(value.slice(0, MOST)) : "";
+
+/** Words of a rich text, which have their style beside them and no marks. */
+function richWords(value: unknown, style: Fields, isStart: boolean): string {
+  const marks = [
+    style.strike === true ? "~~" : "",
+    style.bold === true ? "**" : "",
+    style.italic === true ? "*" : "",
+  ];
+  return asWritten(value)
+    .split("\n")
+    .map((line, i) => {
+      const inner = line.trim();
+      if (!inner) return line;
+      const isCode = style.code === true && !inner.includes("`");
+      // The x keeps "- " or "1. " in the middle of a line from being escaped.
+      const said = isCode ? `\`${inner}\`` : wordsInLines(`x${inner}`).slice(1);
+      const isMarked = marks.some(Boolean) && !/[*~]/.test(said);
+      if (!isCode && !isMarked && (i > 0 || isStart)) return wordsInLines(line);
+      const shown = isMarked
+        ? marks.join("") + said + marks.toReversed().join("")
+        : said;
+      // Blanks stay outside: just inside the marks, these would mean nothing.
+      return line.replace(inner, () => shown);
+    })
+    .join("\n");
+}
+
+function richPiece(piece: Fields, isStart: boolean): string {
+  switch (piece.type) {
+    case "text":
+      return richWords(piece.text, fieldsIn(piece.style), isStart);
+    case "link": {
+      const name = words(textIn(piece.text));
+      return slackTag(textIn(piece.url) + (name && `|${name}`));
+    }
+    case "emoji":
+      return `:${words(textIn(piece.name))}:`;
+    case "user":
+    case "usergroup":
+      return "someone";
+    case "channel":
+      return "a channel";
+    case "broadcast":
+      return piece.range === "here" ? "@here" : "@everyone";
+    case "date":
+      return (
+        words(textIn(piece.fallback)) ||
+        timeOf(countIn(piece.timestamp) * 1000, "")
+      );
+    case "color":
+      return words(textIn(piece.value));
+    default:
+      return "";
+  }
+}
+
+/** Every change of style is a piece of its own, so there may be very many. */
+function richLine(part: Fields, isStart = true): string {
+  let starts = isStart;
+  return listIn(part.elements, MOST)
+    .map((piece) => {
+      const said = richPiece(piece, starts);
+      if (said) starts = said.endsWith("\n");
+      return said;
+    })
+    .join("");
+}
+
+const countIn = (value: unknown) =>
+  typeof value === "number" && value > 0 ? Math.floor(value) : 0;
+
+function richPart(part: Fields): string {
+  switch (part.type) {
+    case "rich_text_list": {
+      const indent = "  ".repeat(Math.min(countIn(part.indent), MAX_INDENT));
+      const first = countIn(part.offset) + 1;
+      return listIn(part.elements, MOST)
+        .map((item, i) => {
+          const mark = part.style === "ordered" ? `${first + i}.` : "-";
+          const said = richLine(item, false).trim();
+          return `${indent}${mark} ${said.replace(/\n/g, `\n${indent}  `)}`;
+        })
+        .join("\n");
+    }
+    case "rich_text_quote":
+      return richLine(part).trim().replace(/^/gm, "> ");
+    case "rich_text_preformatted": {
+      const code = listIn(part.elements, MOST)
+        .map((piece) => asWritten(piece.text) || asWritten(piece.url))
+        .join("");
+      // Three of them within the code would end it.
+      return `\`\`\`\n${code.replaceAll("```", "``\u200B`")}\n\`\`\``;
+    }
+    default:
+      return richLine(part).replace(/\n$/, "");
+  }
+}
+
 function blockText(block: Fields): string {
   switch (block.type) {
     case "header": {
@@ -244,6 +347,15 @@ function blockText(block: Fields): string {
         words(textIn(fieldsIn(block.title).text)),
         addressIn(block.image_url) ?? "",
       );
+    case "rich_text":
+      return listIn(block.elements, MOST)
+        .map(richPart)
+        .filter(Boolean)
+        .join("\n")
+        .trim();
+    // Markdown already, and not Slack's own marks.
+    case "markdown":
+      return textIn(block.text);
     default:
       return "";
   }

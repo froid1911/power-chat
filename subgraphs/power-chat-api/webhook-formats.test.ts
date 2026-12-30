@@ -238,6 +238,129 @@ describe("Slack's format", () => {
     );
   });
 
+  it("shows blocks of rich text and of Markdown, next to others", async () => {
+    const words = (text: string, style?: object) => ({
+      type: "text",
+      text,
+      style,
+    });
+    const section = (...elements: object[]) => ({
+      type: "rich_text_section",
+      elements,
+    });
+    const text = await textOf({
+      text: "Only for the notification",
+      blocks: [
+        { type: "header", text: { type: "plain_text", text: "Nightly" } },
+        {
+          type: "rich_text",
+          elements: [
+            section(
+              words("Build ", { bold: true }),
+              words("- 2 of 3 "),
+              words("failed", { italic: true, strike: true }),
+              words(" in "),
+              words("a_b", { code: true }),
+              words(", see "),
+              { type: "link", url: "https://a.example/1", text: "the log" },
+              words(" "),
+              { type: "emoji", name: "eyes" },
+              words(" "),
+              { type: "user", user_id: "U1" },
+              words(" "),
+              { type: "broadcast", range: "here" },
+              words("\n# 2*3*4\n"),
+            ),
+            {
+              type: "rich_text_list",
+              style: "ordered",
+              offset: 2,
+              elements: [section(words("three")), section(words("four"))],
+            },
+            {
+              type: "rich_text_list",
+              style: "bullet",
+              indent: 1,
+              elements: [section(words("- below"))],
+            },
+            {
+              type: "rich_text_quote",
+              elements: [words("one\ntwo")],
+            },
+            {
+              type: "rich_text_preformatted",
+              elements: [words("x = *p*\n  y")],
+            },
+          ],
+        },
+        { type: "markdown", text: "**Done** at _noon_" },
+      ],
+    });
+    expect(text).toBe(
+      [
+        "### Nightly",
+        "",
+        "**Build** - 2 of 3 ~~*failed*~~ in `a_b`, see [the log](<https://a.example/1>) :eyes: someone @here",
+        "\\# 2\\*3\\*4",
+        "3. three",
+        "4. four",
+        "  - - below",
+        "> one",
+        "> two",
+        "```",
+        "x = *p*",
+        "  y",
+        "```",
+        "",
+        "**Done** at _noon_",
+      ].join("\n"),
+    );
+    expect(plainText(text)).toContain("# 2*3*4");
+  });
+
+  it("shows all of a rich text, however often its style changes", async () => {
+    const elements = Array.from({ length: 200 }, (_, i) => ({
+      type: "text",
+      text: `${i} `,
+      style: { bold: i % 2 === 0 },
+    }));
+    const text = await textOf({
+      blocks: [
+        {
+          type: "rich_text",
+          elements: [{ type: "rich_text_section", elements }],
+        },
+      ],
+    });
+    expect(text).toMatch(/^\*\*0\*\* 1 \*\*2\*\* .* 199$/);
+  });
+
+  it("reads a rich text in which nothing is as it should be", async () => {
+    const odd = { toString: 1, valueOf: 1 };
+    const pieces = ["text", "link", "emoji", "date", "color", "x"].map(
+      (type) => ({
+        ...{ type, text: odd, url: odd, name: odd, value: odd },
+        ...{ timestamp: odd, style: odd },
+      }),
+    );
+    const kinds = ["section", "list", "quote", "preformatted"];
+    const read = await send({
+      blocks: [
+        { type: "rich_text", elements: odd },
+        { type: "markdown", text: odd },
+        {
+          type: "rich_text",
+          elements: kinds.map((kind) => ({
+            type: `rich_text_${kind}`,
+            ...{ indent: 1e9, offset: odd },
+            elements: [...pieces, null, { elements: pieces }],
+          })),
+        },
+      ],
+    });
+    expect(read.is).toBe("message");
+  });
+
   it("shows attachments", async () => {
     const read = await send({
       attachments: [
@@ -625,6 +748,15 @@ describe("everything else", () => {
       await send({ content: text });
       await send({ text });
       await send(text, { "content-type": "text/plain" });
+      const elements = [{ type: "text", text, style: { bold: true } }];
+      await send({
+        blocks: [
+          {
+            type: "rich_text",
+            elements: [{ type: "rich_text_section", elements }],
+          },
+        ],
+      });
       await github("issues: opened", { issue: { title: text, body: text } });
     }
     expect(performance.now() - start).toBeLessThan(3000);
