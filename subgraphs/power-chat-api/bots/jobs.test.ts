@@ -355,6 +355,12 @@ describe("when a job runs", () => {
     expect(await all.list()).toMatchObject([
       { state: "PAUSED", pausedWhy: "Ann paused it.", lastResult: "FAILED" },
     ]);
+    await all.save({ id, when: { ...when, date: "2026-12-27" } });
+    await all.jobs.pause(all.by("ann"), id, false);
+    all.world.think = () => Promise.resolve(said("A day later"));
+    await all.at("2026-12-27T11:00:00.000Z");
+    expect(all.contents()).toEqual(["A day later"]);
+    expect(await all.list()).toEqual([]);
   });
 
   it("is handed over again if the server stopped in between", async () => {
