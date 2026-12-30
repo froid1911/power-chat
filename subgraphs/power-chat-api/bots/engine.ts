@@ -1285,7 +1285,7 @@ export class Engine {
   private async limits(job: Job, row: BotRow): Promise<AskLimits> {
     const { task } = job;
     if (!task) {
-      const maxCostUsd = inDollars(job.money) / OVER;
+      const maxCostUsd = inDollars(job.money - job.ofPictures) / OVER;
       return { maxSteps: MOST_STEPS, maxCostUsd };
     }
     const now = (await botById(await this.deps.db(), row.id)) ?? row;
@@ -1600,6 +1600,7 @@ export class Engine {
     }
     job.before = run.cost;
     job.ofAi = 0;
+    job.ofStep = 0;
     job.ofPictures = 0;
     const spent = () => {
       run.cost = job.before + job.ofAi + job.ofPictures;
@@ -1615,7 +1616,9 @@ export class Engine {
       return job.writing;
     };
     const picture: Picture = async (prompt, stop) => {
-      if (!key || job.money - job.ofAi - job.ofPictures < PICTURE_COST) {
+      const left = job.money - job.ofAi - job.ofPictures;
+      // Without money for its last words nobody would see the picture.
+      if (!key || left < PICTURE_COST + job.ofStep) {
         throw new Error("There is no money left for a picture");
       }
       const { strict_privacy: strictPrivacy } = row;
@@ -1698,7 +1701,8 @@ export class Engine {
         this.tell(job, doing ? "WORKING" : "THINKING", doing);
       },
       onCost: (total) => {
-        job.ofAi = Math.max(job.ofAi, inMicro(total));
+        job.ofStep = Math.max(0, inMicro(total) - job.ofAi);
+        job.ofAi += job.ofStep;
         void spent();
       },
     });

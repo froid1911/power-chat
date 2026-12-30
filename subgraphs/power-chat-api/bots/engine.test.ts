@@ -716,6 +716,40 @@ describe("the limits", () => {
     expect(all.posts).toHaveLength(1);
   });
 
+  it("counts its pictures in what an answer may cost", async () => {
+    const all = await standIn();
+    await all.make({ dailyLimitUsd: 0.25 });
+    const most: number[] = [];
+    const told: string[] = [];
+    all.world.think = async ({ call, limits, onCost }) => {
+      const paint = () =>
+        call("make_picture", {
+          description: "a forest",
+          fileName: "forest",
+          askedWith: "draw a forest",
+        }).then(
+          () => "painted",
+          (error: Error) => error.message,
+        );
+      const look = async () =>
+        most.push(((await limits?.())?.maxCostUsd ?? 0) * 1.25);
+      onCost?.(0.02);
+      await look();
+      told.push(await paint());
+      await look();
+      // The next step costs about as much as this one: it has to fit, too.
+      onCost?.(0.12);
+      told.push(await paint());
+      return said("Done", 0.12);
+    };
+    await all.ask("general-id", "cleo", "@Fred draw a forest");
+    expect(most[0]).toBeCloseTo(0.25, 5);
+    expect(most[1]).toBeCloseTo(0.21, 5);
+    expect(told).toEqual(["painted", "There is no money left for a picture"]);
+    expect(all.posts[0]).toMatchObject({ content: "Done" });
+    expect(all.posts[0].files).toHaveLength(1);
+  });
+
   it("counts what a failed or stopped answer cost, and a trial", async () => {
     const all = await standIn();
     await all.make();

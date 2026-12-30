@@ -69,6 +69,8 @@ export type Job = {
   /** What it cost before this talk with the AI began, and in it. */
   before: number;
   ofAi: number;
+  /** Of that, its last step: another one costs about as much. */
+  ofStep: number;
   ofPictures: number;
   /** What it may cost, of which this much is in its row already. */
   held: number;
@@ -119,6 +121,7 @@ export const jobOf = (row: BotRunRow, now: number): Job => ({
   since: now,
   before: row.cost,
   ofAi: 0,
+  ofStep: 0,
   ofPictures: 0,
   held: 0,
   noted: row.cost,
