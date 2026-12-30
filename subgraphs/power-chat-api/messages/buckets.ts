@@ -90,6 +90,7 @@ export class Buckets {
         return open;
       }
       let sequence = 0;
+      let full = open?.bucketId;
       if (open) {
         sequence = open.sequence + 1;
       } else {
@@ -120,14 +121,15 @@ export class Buckets {
               cache().open.set(key, resumed);
               return resumed;
             }
+            if (!state.sealed) full = latest.document_id;
           }
         }
         sequence = latest ? Math.max(latest.sequence + 1, 0) : 0;
       }
-      if (open) {
+      if (full) {
         // Seal the full bucket; nothing waits on it.
         void clients.write
-          .execute(open.bucketId, "main", [
+          .execute(full, "main", [
             MessageBucket.actions.sealBucket({ sealedAt: now() }),
           ])
           .catch(() => undefined);
