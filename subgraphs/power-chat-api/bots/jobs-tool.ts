@@ -242,12 +242,18 @@ export class JobTool {
       // One that stands has a date, where "tomorrow" depends on the place.
       const there = stands ? timeKey(planIn(plan, stands.zone)) : time;
       const sameTime = plan.inMinutes === null && job.sameTime === there;
-      if (stands && (sameName || (sameTime && alike(job.task, task)))) {
+      // To call Tom or Ann is one word apart. A card too many does less harm
+      // than a reminder that is missing.
+      const sameTask =
+        plan.kind === "ONCE"
+          ? plain(job.task) === plain(task)
+          : alike(job.task, task);
+      if (stands && (sameName || (sameTime && sameTask))) {
         throw new Error(
           `There is such a job here already: ${JSON.stringify(job.title)}, ${stands.words}, set up by ${stands.by}. Tell them so and propose nothing. Administrators can change it in your settings, under Jobs`,
         );
       }
-      if (!stands && sameTime && sameName && alike(job.task, task)) {
+      if (!stands && sameTime && sameName && sameTask) {
         // One day later, "tomorrow" is another day.
         if (plan.kind !== "ONCE") return job.id;
       }
