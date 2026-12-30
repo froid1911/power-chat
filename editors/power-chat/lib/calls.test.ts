@@ -57,6 +57,8 @@ describe("calls on this page", () => {
   let list: TalkCall[] | null;
   let fresh: TalkCall[] | null;
   let look: () => void;
+  /** Whom the store tells, each once, as the real one does. */
+  let told: Set<() => void>;
   let voice: ReturnType<typeof fakeVoice>;
   let audio: ReturnType<typeof createAudioSettings>;
   const sounds = { ring: vi.fn(), ringEnds: vi.fn() };
@@ -97,14 +99,15 @@ describe("calls on this page", () => {
     vi.clearAllMocks();
     list = [];
     fresh = null;
-    look = () => undefined;
+    told = new Set();
+    look = () => told.forEach((listener) => listener());
     voice = fakeVoice();
     audio = createAudioSettings();
     calls = createCalls({
       store: {
         watch: (_source, listener) => {
-          look = listener;
-          return () => undefined;
+          told.add(listener);
+          return () => void told.delete(listener);
         },
         calls: () => list,
         refreshCalls: async () => {
@@ -169,6 +172,14 @@ describe("calls on this page", () => {
     calls.follow(place());
     says([call()]);
     expect(calls.get().incoming.map((i) => i.place.open)).toEqual([true]);
+  });
+
+  it("still ring for Connect's list once the chat is closed", () => {
+    calls.follow(place({ open: false }));
+    const close = calls.follow(place());
+    close();
+    says([call()]);
+    expect(rings()).toEqual(["call-1"]);
   });
 
   it("start with the mic on, and give it back as it was", async () => {

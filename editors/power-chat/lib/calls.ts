@@ -286,7 +286,9 @@ export function createCalls(deps: Deps) {
     follow(place: CallPlace): () => void {
       places.add(place);
       void askLeavePath(place);
-      const stop = store.watch(place.api, look);
+      // One of its own: the store keeps each listener once, and another part
+      // of the page may go on when this one stops.
+      const stop = store.watch(place.api, () => look());
       // A page that was put away hears nothing. Opened again, from the
       // notification of a call, it asks at once: a call rings 45 seconds.
       const unseen = deps.seen(() => void store.refreshCalls(place.api));
