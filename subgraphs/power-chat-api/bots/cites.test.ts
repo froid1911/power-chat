@@ -335,6 +335,17 @@ it("makes titles harmless, and short", () => {
   expect(harmlessName("é".repeat(200))).toHaveLength(120);
 });
 
+it("keeps a title on one line, also one with the marks of code in it", () => {
+  const title = `How to use \`\`\` ${"in a note ".repeat(20)}`;
+  const named = () => doc("x", { title });
+  const { content } = write("Yes [[d1]]", { named });
+  expect(content.split("\n").slice(2)).toEqual([
+    "**From Team vault**",
+    expect.stringMatching(/^1\. \[How to use .*…\]\(<\?drive=[^>]+>\)$/),
+  ]);
+  expect(citesAsText(content)).toBe("Yes [1]");
+});
+
 it("cuts the text and never the list to fit a message", () => {
   const { content, files, docs } = write(
     `${"All of it matters here. ".repeat(200)}\n\nThe end [[d3]] ${"[[d1]] ".repeat(3)}`.replace(

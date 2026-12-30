@@ -35,7 +35,8 @@ const linkTo = ({ driveId, documentId }: AppDoc) =>
 /** A name on one line, no longer than this. */
 export function shortName(name: string, most = MOST_TITLE): string {
   const line = name.replace(/[\p{C}\s]+/gu, " ").trim();
-  return line.length <= most ? line : cut(line, most);
+  // The end that it puts to a block of code would be a second line.
+  return line.length <= most ? line : cut(line, most).replace(/\n```$/, "");
 }
 
 /** A name that Markdown takes for words and nothing else. */
