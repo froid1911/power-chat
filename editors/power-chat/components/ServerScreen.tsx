@@ -110,6 +110,7 @@ import {
 } from "./parts.js";
 import { FileHost } from "./FileHost.js";
 import { ForwardDialog } from "./ForwardDialog.js";
+import { InstallAsk, useAppHere } from "./InstallApp.js";
 import { MemberList } from "./MemberList.js";
 import { NotificationAsk } from "./NotificationAsk.js";
 import { SearchPanel } from "./SearchPanel.js";
@@ -282,6 +283,11 @@ export function ServerScreen({
   );
   const roomy = useRoomy();
   const chatHere = talk?.id ?? (waiting ? null : (channel?.id ?? null));
+  const offersInstall = useAppHere({
+    ...{ serverId, address, pushHere },
+    isDrawn: chatHere !== null,
+    inChannel: openChannelId !== null,
+  });
   // Someone went elsewhere: it doesn't open by itself when they are back.
   if (room && room.chat !== chatHere) setRoom(null);
   const taskId = room?.chat === chatHere ? (room?.taskId ?? null) : null;
@@ -983,6 +989,7 @@ export function ServerScreen({
                   alone={state.members.length < 2}
                   settings={pushSettings}
                   onChange={changePushSettings}
+                  otherwise={offersInstall && <InstallAsk />}
                 />
               )
             }
@@ -1225,6 +1232,7 @@ export function ServerScreen({
       {profileOpen && !profile?.fromRenown && (
         <ProfileDialog
           firstRun={false}
+          signedIn={!!address}
           userId={me.id}
           renownUrl={me.signedIn && checksIdentity ? editUrl : null}
           initialName={me.name}

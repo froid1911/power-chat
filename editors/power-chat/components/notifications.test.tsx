@@ -46,7 +46,7 @@ vi.stubGlobal("document", { activeElement: null });
 
 const { NotificationAsk } = await import("./NotificationAsk.js");
 const { NotificationSettings } = await import("./NotificationSettings.js");
-const { pushDevice } = await import("../lib/push-browser.js");
+const { pushAsk, pushDevice } = await import("../lib/push-browser.js");
 
 const ME = "0xme";
 const start: PushSettings = {
@@ -107,7 +107,11 @@ const setUp = () => {
   return {
     ...{ api, turnOn },
     hidden: () => pushDevice.fromPage(shared.api, serverId, ME)?.hideText,
-    ask: () => show(NotificationAsk, { alone: false, settings: start }),
+    ask: (more: object = {}) =>
+      show(NotificationAsk, {
+        ...{ alone: false, settings: start, otherwise: <i id="other" /> },
+        ...more,
+      }),
     dialog: (known: PushSettings | null = start) =>
       show(NotificationSettings, {
         ...{ channel: null, hasVoice: false, onClose: () => undefined },
@@ -123,6 +127,29 @@ beforeEach(() => {
 });
 
 describe("the bar that asks", () => {
+  it("shares its place with no other bar, also once it is closed", async () => {
+    const { bar, button, find, change } = setUp().ask({ settings: null });
+    const other = () => !!find(({ props }) => props.id === "other");
+    // What shows from the start stays while the server is asked.
+    expect([!!bar(), other()]).toEqual([false, true]);
+    change({ settings: start });
+    expect([!!bar(), other()]).toEqual([true, false]);
+    button("All messages").onClick();
+    await settled();
+    (bar()!.onClose as () => void)();
+    expect([!!bar(), other()]).toEqual([false, false]);
+  });
+
+  it("keeps what the server says for the next time", async () => {
+    const me = setUp();
+    me.ask({ settings: null });
+    await settled();
+    const { level, chosen, mutedUntil } = start;
+    const said = { level, chosen, mutedUntil };
+    expect(pushAsk.heard(ME, `s${chats}`)).toEqual(said);
+    expect(pushAsk.heard("0xother", `s${chats}`)).toBeNull();
+  });
+
   it("says that they are on only as long as they are", async () => {
     const me = setUp();
     const { bar, button, change } = me.ask();

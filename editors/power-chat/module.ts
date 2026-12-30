@@ -5,6 +5,7 @@
 import type { EditorModule } from "document-model";
 
 import { watchForBan } from "./lib/banned-note.js";
+import { keepInstallOffer } from "./lib/install-offer.js";
 import { lazyWhenOpened } from "./lib/lazy-app.js";
 import { paceSyncLater } from "./lib/sync-pace-later.js";
 import { useChatDriveBadge } from "./lib/unread.js";
@@ -13,6 +14,8 @@ import { useChatDriveBadge } from "./lib/unread.js";
 watchForBan();
 // Connect asks every drive for news every two seconds: on a phone slower for those nobody looks at.
 paceSyncLater();
+// The browser may offer it before the chat is there.
+keepInstallOffer();
 
 /** Document editor module for the "powerhouse/document-drive" document type */
 export const PowerChat: EditorModule = {
