@@ -1,7 +1,26 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { drawsItself } from "./code-block.js";
 import { groupsIn, hasParts, PARTS, readyTables } from "./page-parts.js";
 import { isDark, themeFor, toTake } from "./page-theme.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** Reads any page as one that has these tables, and else is as it was written. */
+const readsPages = (tables: { set: object }[] = []) =>
+  vi.stubGlobal(
+    "DOMParser",
+    class {
+      parseFromString = (html: string) => ({
+        querySelector: () => null,
+        querySelectorAll: () => tables,
+        documentElement: {
+          get outerHTML() {
+            return html + tables.map((one) => JSON.stringify(one)).join("");
+          },
+        },
+      });
+    },
+  );
 
 const OURS = `<main class="pc-page"><h2>Hi</h2></main>`;
 
@@ -38,6 +57,7 @@ it("asks nothing from outside in its looks", () => {
 });
 
 it("takes its looks along in a file, on white paper too", async () => {
+  readsPages();
   const taken = async (html: string, name = "a.html") =>
     (await toTake(new Blob([html], { type: "text/html" }), name)).text();
   const file = await taken(`<!DOCTYPE html>${OURS}`);
@@ -52,7 +72,7 @@ it("takes its looks along in a file, on white paper too", async () => {
 });
 
 /** As much of a table as the rule asks. */
-function table(...lines: string[][]) {
+function rawTable(...lines: string[][]) {
   const made = () => {
     const set: Record<string, string> = {};
     return {
@@ -68,10 +88,23 @@ function table(...lines: string[][]) {
       localName: at === 0 ? "th" : "td",
     })),
   }));
-  const it = { ...made(), rows };
+  return { ...made(), rows };
+}
+function table(...lines: string[][]) {
+  const it = rawTable(...lines);
   readyTables({ querySelectorAll: () => [it] } as unknown as ParentNode);
   return it;
 }
+
+it("takes its tables along as they are in the chat", async () => {
+  const wide = rawTable(["Who", "a", "b", "c"], ["Ann", "51 %", "x", "y"]);
+  readsPages([wide]);
+  const file = await toTake(new Blob([OURS]), "a.html");
+  expect(await file.text()).toContain(
+    '"set":{"data-num":"","role":"cell","data-label":"a"}',
+  );
+  expect(wide.set).toEqual({ "data-wide": "", role: "table" });
+});
 
 it("knows amounts, which stand to the right, from days and words", () => {
   const { rows } = table(

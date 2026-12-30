@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { isDark, themeFor, toTake } from "./page-theme.js";
 import { appIcon } from "./app-icons.js";
 import {
@@ -33,9 +33,20 @@ it("knows which are light, for the window around them", () => {
 });
 
 it("takes its world along in a file", async () => {
+  vi.stubGlobal(
+    "DOMParser",
+    class {
+      parseFromString = (outerHTML: string) => ({
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        documentElement: { outerHTML },
+      });
+    },
+  );
   const file = new Blob([page("pc-page mint")], { type: "text/html" });
   const taken = await (await toTake(file, "a.html")).text();
   expect(taken).toContain(coloursOf("mint").background);
+  vi.unstubAllGlobals();
 });
 
 it("shows which app a page is about, by its icon and name", () => {

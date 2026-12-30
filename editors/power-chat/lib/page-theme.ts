@@ -1,5 +1,6 @@
 import { iconsFor } from "./page-icons.js";
-import { hasParts, PARTS } from "./page-parts.js";
+import { isSlowToRead } from "./heavy-page.js";
+import { hasParts, PARTS, readyGroups, readyTables } from "./page-parts.js";
 import { isLight, worldFor, worldOf } from "./page-worlds.js";
 
 /**
@@ -93,6 +94,16 @@ export const themeFor = (html: string): string =>
       ? STYLE
       : "";
 
+/** The page with its cards and tables made ready, as the chat shows it. */
+function readied(html: string): string {
+  // The chat doesn't show such a page either.
+  if (isSlowToRead(html)) return html;
+  const page = new DOMParser().parseFromString(html, "text/html");
+  readyGroups(page);
+  readyTables(page);
+  return page.documentElement.outerHTML;
+}
+
 /**
  * A page as a file of its own, which has to bring along what the chat gave it.
  * It follows the colours of the computer that it is opened on.
@@ -110,7 +121,7 @@ export async function toTake(page: Blob, name: string): Promise<Blob> {
       PARTS,
       worldFor(html),
       iconsFor(html),
-      html.slice(start.length),
+      readied(html.slice(start.length)),
     ],
     { type: page.type },
   );
