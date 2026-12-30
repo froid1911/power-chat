@@ -291,8 +291,12 @@ it("drops what wasn't given, and links that the AI made up", () => {
   expect(content).toBe("See the plan or Ask.");
   expect(docs).toEqual([]);
   // Another site's address may look a little like one.
-  const other = "[A page](https://a.example/?document=5)";
-  expect(write(other).content).toBe(other);
+  for (const other of [
+    "[A page](https://a.example/?document=5)",
+    "[The thread](https://help.example.com/?ask=42&message=7)",
+  ])
+    expect(write(other).content).toBe(other);
+  expect(write("So  [ask](<?ask=42&message=7>).").content).toBe("So  ask.");
 });
 
 it("leaves double brackets alone where there are no apps", () => {

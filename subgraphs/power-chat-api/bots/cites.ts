@@ -16,6 +16,7 @@ import {
 import { webhookCardIn } from "../../../editors/power-chat/lib/webhook-card.js";
 import { cut } from "../webhook-formats.js";
 import type { AppDoc } from "./apps.js";
+import { isBotMember } from "./author.js";
 
 /** So many documents one message names at most: their links take room. */
 const MOST_CITED = 10;
@@ -381,9 +382,11 @@ function placeIn(address: string): Place | "OFFER" | null {
   const driveId = search.get("drive");
   const documentId = search.get("document");
   if (driveId && documentId) return { driveId, documentId };
-  const isOffer =
-    (address.startsWith("?") && (search.has("job") || search.has("change"))) ||
-    (search.has("ask") && search.has("message"));
+  const asked = search.has("message") ? search.get("ask") : null;
+  // Another site may have such an address, but none that asks a bot of ours.
+  const isOffer = address.startsWith("?")
+    ? search.has("job") || search.has("change") || asked !== null
+    : asked !== null && isBotMember(asked);
   return isOffer ? "OFFER" : null;
 }
 
