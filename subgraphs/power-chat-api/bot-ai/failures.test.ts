@@ -138,6 +138,48 @@ const CASES: Array<[FailReason, BotProvider, number, object, string]> = [
     "as a 429",
   ],
   [
+    "BUSY",
+    "GOOGLE",
+    429,
+    {
+      error: {
+        code: 429,
+        status: "RESOURCE_EXHAUSTED",
+        message:
+          "You exceeded your current quota, please check your plan and billing details. Please retry in 20s.",
+      },
+    },
+    "a short limit, in the words of an empty account",
+  ],
+  [
+    "NO_CREDIT",
+    "GOOGLE",
+    429,
+    {
+      error: {
+        code: 429,
+        status: "RESOURCE_EXHAUSTED",
+        message:
+          "Your prepayment credits are depleted. Manage your project and billing.",
+      },
+    },
+    "nothing left, as a 429",
+  ],
+  [
+    "NO_CREDIT",
+    "OPENAI",
+    429,
+    {
+      error: {
+        message:
+          "Your account is not active, please check your billing details.",
+        type: "billing_not_active",
+        code: "billing_not_active",
+      },
+    },
+    "an account that isn't paid for",
+  ],
+  [
     "NO_CREDIT",
     "ANTHROPIC",
     400,

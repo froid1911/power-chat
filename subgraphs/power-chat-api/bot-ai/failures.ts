@@ -121,8 +121,9 @@ const TOO_MUCH =
   /context.?(length|window)|maximum context|token limit|too many tokens|prompt is too long|input is too long|reduce the length|string_too_long|payload_too_large/;
 const KEY_WRONG =
   /api.?key|x-api-key|invalid_api_key|authentication|unauthenticated/;
+// Google says "check your plan and billing details" at any short limit, too.
 const NO_MONEY =
-  /insufficient.?(quota|credit|fund|balance)|credit balance|billing|payment_required|(no|any|out of) credits|used all available credits/;
+  /insufficient.?(quota|credit|fund|balance)|credit balance|billing(?! details)|payment_required|(no|any|out of) credits|used all available credits/;
 const REFUSED =
   /content_policy|content_filter|refusal|moderation|safety|flagged|usage policy|request blocked/;
 
