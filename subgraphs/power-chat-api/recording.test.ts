@@ -395,8 +395,9 @@ describe("the end of a recording", () => {
     await step(2);
     world.end("ann", sound(50, 5, 5));
     world.inside = [];
-    const { stream } = world.deps.storage;
-    world.deps.storage.stream = () => Promise.reject(new Error("down"));
+    const { storage } = world.deps;
+    const stream = () => Promise.reject(new Error("down"));
+    world.deps.storage = { ...storage, stream };
     world.time += 60 * MINUTE;
     await step();
     world.time += GIVE_UP_MS;
@@ -405,7 +406,7 @@ describe("the end of a recording", () => {
       state: "INCOMPLETE",
       ended_at: new Date(T0).toISOString(),
     });
-    world.deps.storage.stream = stream;
+    world.deps.storage = storage;
     await tryAgain(world.db, id, world.time);
     await step(3);
     expect(await row()).toMatchObject({
@@ -817,9 +818,9 @@ describe("a recorder or voice server in trouble", () => {
     world.end("bob", sound(2));
     await step();
     await stopRecording(world.db, id, world.time);
-    const { find, inRoom } = world.deps.recorder;
+    const { recorder } = world.deps;
     const down = () => Promise.reject(new Error("switched off"));
-    Object.assign(world.deps.recorder, { find: down, inRoom: down });
+    world.deps.recorder = { ...recorder, find: down, inRoom: down };
     world.time += GIVE_UP_MS - MINUTE;
     await step(2);
     expect((await row())?.state).toBe("TRANSCRIBING");
@@ -828,7 +829,7 @@ describe("a recorder or voice server in trouble", () => {
     expect((await row())?.state).toBe("INCOMPLETE");
     expect((await lines()).map((l) => l.speakerId)).toEqual(["bob"]);
     // Its file may be there all the same.
-    Object.assign(world.deps.recorder, { find, inRoom });
+    world.deps.recorder = recorder;
     const anns = (await files()).find((f) => f.user_id === "ann")!;
     world.files.set(anns.storage_key, sound(2));
     expect(await tryAgain(world.db, id, world.time)).toBe(true);
