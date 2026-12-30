@@ -4,21 +4,22 @@
  * document it shows, and a start from the icon goes there before Connect makes
  * its router. Only the path is kept: a query may hold an invitation or a call.
  */
-import { drivePathOf } from "./push.js";
-import { mayRead, type RefusedSync, refusedAt } from "./unlock.js";
+import { type RefusedSync, refusedAt } from "./unlock.js";
 
 const KEY = "workos:last-page:";
 /** Not "fullscreen": a browser's tab can be that too. */
 const OWN_WINDOW =
   "(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)";
-/** By then Connect knows whether the drive is refused. */
-const WATCH_MS = 60_000;
 const LOOK_MS = 2_000;
-/** The Switchboard says "Forbidden" too while it can't look a drive up. */
-const LASTING = 3;
 
 /** The place, and whose it is: a person's address, or "" for a guest. */
-type Kept = { who: string; drive: string; path: string };
+type Kept = {
+  who: string;
+  drive: string;
+  path: string;
+  /** Closed to them when last looked at: the next start is at home. */
+  refused?: true;
+};
 
 /** The parts of Connect's page state that are read here. */
 type Connect = {
@@ -31,7 +32,7 @@ type Connect = {
     on?: (event: "user", listener: () => void) => unknown;
   };
   /** There as soon as the router is. */
-  navigation?: { open: (to: undefined, how: { replace: boolean }) => void };
+  navigation?: unknown;
   reactorClientModule?: {
     reactorModule?: { syncModule?: { syncManager?: RefusedSync } };
   };
@@ -44,20 +45,10 @@ export function openLastPage(): void {
   const page = window as unknown as Omit<Window, "ph"> & { ph?: Connect };
   const { location } = page;
   const iPhone = page.navigator as { standalone?: boolean } | undefined;
-  if (!iPhone?.standalone && !page.matchMedia?.(OWN_WINDOW).matches) return;
+  const installed = iPhone?.standalone || page.matchMedia?.(OWN_WINDOW).matches;
 
-  const [load] = page.performance.getEntriesByType(
-    "navigation",
-  ) as PerformanceNavigationTiming[];
-  const loadedAnew = load?.type !== "navigate";
-  // A page of ours that leads to the home page means the home page.
-  let starting =
-    !loadedAnew &&
-    !location.search &&
-    !location.hash &&
-    !page.document.referrer.startsWith(location.origin);
   /** Where a reload found this window: it didn't move there. */
-  let found = loadedAnew ? location.pathname : null;
+  let found: string | null = null;
 
   const home = () => {
     const base = page.ph?.routerBasename ?? page.ph?.basePath ?? "/";
@@ -67,14 +58,22 @@ export function openLastPage(): void {
     path.startsWith(home()) &&
     /^d\/[^/]+(\/[^/]+)?\/?$/.test(path.slice(home().length));
   const who = () => page.ph?.renown?.user?.address?.toLowerCase() ?? "";
-  /** Whether Connect lists that drive, and still finds it by this address. */
-  const isThere = ({ drive, path }: Kept) => {
-    const [, name = ""] = path.slice(home().length).split("/");
-    const ref = decodeURIComponent(name);
-    return page.ph?.drives?.some(
-      ({ header: { id, slug } }) =>
-        id === drive && (ref === slug || ref.endsWith(id)),
-    );
+  /**
+   * The place under the drive's address of today: a new drive may get its slug
+   * after it was opened. Null if Connect doesn't list the drive.
+   */
+  const addressOf = ({ drive, path }: Kept) => {
+    const listed = page.ph?.drives?.find(({ header }) => header.id === drive);
+    if (!listed) return null;
+    const { id, slug } = listed.header;
+    const [, name = "", ...rest] = path.slice(home().length).split("/");
+    const now =
+      slug && slug !== id
+        ? encodeURIComponent(slug)
+        : name.endsWith(id)
+          ? name
+          : id;
+    return `${home()}${["d", now, ...rest].join("/")}`;
   };
 
   const read = (): Kept | null => {
@@ -110,57 +109,16 @@ export function openLastPage(): void {
     write(drive && isKeepable(path) ? { who: who(), drive, path } : null);
   };
 
-  /** Home again if the drive turns out to be closed to them, and not there next time. */
-  const watch = ({ who: whose, drive, path }: Kept) => {
-    const until = Date.now() + WATCH_MS;
-    let asking = false;
-    let refused = 0;
-    const isOver = () =>
-      Date.now() > until ||
-      who() !== whose ||
-      drivePathOf(location.pathname) !== drivePathOf(path);
-    const look = async () => {
-      const { navigation, reactorClientModule } = page.ph ?? {};
-      const sync = reactorClientModule?.reactorModule?.syncModule?.syncManager;
-      const url = sync && refusedAt(sync, drive);
-      if (!navigation || !url) return;
-      // Connect's own count tells nothing: a refusal may pass, and a sync that
-      // is paused is refused only once.
-      const may = await mayRead(url, drive, !whose);
-      if (may) clearInterval(timer);
-      if (may !== false || ++refused < LASTING || isOver()) return;
-      clearInterval(timer);
-      write(null);
-      navigation.open(undefined, { replace: true });
-    };
-    const timer = setInterval(() => {
-      if (isOver()) clearInterval(timer);
-      else if (!asking) {
-        asking = true;
-        void look()
-          .catch(() => {}) // No connection: asked again.
-          .finally(() => (asking = false));
-      }
-    }, LOOK_MS);
+  /** Marked, not removed: a refusal may pass, also with a reload. */
+  const look = () => {
+    const kept = read();
+    if (kept?.path !== location.pathname || kept.who !== who()) return;
+    const sync =
+      page.ph?.reactorClientModule?.reactorModule?.syncModule?.syncManager;
+    if (!sync) return;
+    write({ ...kept, refused: refusedAt(sync, kept.drive) ? true : undefined });
   };
 
-  // Connect lists the drives after the sign-in and before it makes the router.
-  page.addEventListener("ph:drivesUpdated", () => {
-    if (!starting || !page.ph?.drives || !page.ph.renown) return;
-    starting = false;
-    const isHome = [home(), home().slice(0, -1)].includes(location.pathname);
-    const kept = read();
-    if (page.ph.navigation || !isHome || !kept || kept.who !== who()) return;
-    if (!isThere(kept)) {
-      write(null);
-      return;
-    }
-    // Above the home page, so that "back" leads there as ever.
-    page.history.pushState(null, "", kept.path);
-    watch(kept);
-  });
-  page.addEventListener("ph:selectedDriveIdUpdated", moved);
-  page.addEventListener("ph:selectedNodeIdUpdated", moved);
   page.addEventListener("ph:renownUpdated", () => {
     let before = who();
     page.ph?.renown?.on?.("user", () => {
@@ -168,8 +126,35 @@ export function openLastPage(): void {
       before = who();
       found = null;
       // The page that somebody leaves behind isn't the next one's.
-      if (before) moved();
-      else write(null);
+      if (!before) write(null);
+      else if (installed) moved();
     });
   });
+  // A browser's tab only forgets the place of somebody who signs out.
+  if (!installed) return;
+
+  const [load] = page.performance.getEntriesByType(
+    "navigation",
+  ) as PerformanceNavigationTiming[];
+  const loadedAnew = load?.type !== "navigate";
+  if (loadedAnew) found = location.pathname;
+  let starting = !loadedAnew && !location.search && !location.hash;
+  // Connect lists the drives after the sign-in and before it makes the router.
+  page.addEventListener("ph:drivesUpdated", () => {
+    if (!starting || !page.ph?.drives || !page.ph.renown) return;
+    starting = false;
+    const isHome = [home(), home().slice(0, -1)].includes(location.pathname);
+    if (page.ph.navigation || !isHome) return;
+    const kept = read();
+    // A page of ours that leads to the home page means the home page.
+    const fromIcon = !page.document.referrer.startsWith(location.origin);
+    const mayUse = fromIcon && kept?.who === who() && !kept.refused;
+    const address = mayUse ? addressOf(kept) : null;
+    // Above the home page, so that "back" leads there as ever.
+    if (address) page.history.pushState(null, "", address);
+    else write(null);
+  });
+  page.addEventListener("ph:selectedDriveIdUpdated", moved);
+  page.addEventListener("ph:selectedNodeIdUpdated", moved);
+  setInterval(look, LOOK_MS);
 }

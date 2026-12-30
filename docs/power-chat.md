@@ -308,8 +308,9 @@ The chat opens where its person left it: in the channel, or in the direct conver
 
 - **Only from the icon.** A link, a notification or a shared address opens what it says, a reload stays where it is, and in a browser tab nothing happens. Whoever was on the home page last, in the settings or on another page outside the drives, starts at home.
 - **Only the path is kept,** in the browser, each time the page moves. What an app keeps behind the `?` or `#` of its address isn't: it may be an invitation.
-- **It belongs to one person.** Signing out forgets it, and somebody else who signs in starts at home. It gives no rights.
-- **A drive that is gone** from the device's list leads home, a document that is gone to its drive. If Connect is refused the drive in the first minute, the app asks the Switchboard for it with a fresh pass. When that says no three times, it goes home by itself, a few seconds later. Neither is tried again. A refusal that passes, a sign-in that can't be checked and a lost connection send nobody away.
+- **It belongs to one person.** Signing out forgets it, also in a browser tab, and so does a start with somebody else signed in, or nobody: that one is at home. It gives no rights.
+- **A drive that is gone** from the device's list leads home, a document that is gone to its drive. A drive with another address by now opens under that one.
+- **A drive that is closed to them** by now opens once more, and Connect or the app says so, as when it is opened by hand. Nobody is sent away from there. The next start is at home, unless the refusal passed.
 - **Drives that a Connect lists only after its start,** because they stay on their Switchboard (`router` mode), aren't opened again: there the app starts at home.
 
 ## On a phone

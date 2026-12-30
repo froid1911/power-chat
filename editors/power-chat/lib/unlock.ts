@@ -23,7 +23,7 @@ import { voice } from "./voice.js";
 type Sync = NonNullable<ReturnType<typeof useSync>>;
 type Deps = {
   /** The Switchboard gives this person the drive now. */
-  mayRead: (url: string, driveId: string) => Promise<boolean | null>;
+  mayRead: (url: string, driveId: string) => Promise<boolean>;
   /** Something would be lost with the page. */
   busy: () => boolean;
   storage: () => Pick<Storage, "getItem" | "setItem">;
@@ -86,44 +86,29 @@ export function createUnlock({ mayRead, busy, storage, reload }: Deps) {
   };
 }
 
-/**
- * Whether the Switchboard gives this person the drive, asked with a fresh pass.
- * Null if that can't be told: trouble with the sign-in isn't a lost right.
- */
-export async function mayRead(
-  url: string,
-  driveId: string,
-  asGuest = false,
-): Promise<boolean | null> {
-  const token = await ambientRenownTokenProvider();
-  if (!token && !asGuest) return null;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({
-      query: "query($id:String!){ document(idOrSlug:$id){ document { id } } }",
-      variables: { id: driveId },
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (response.status === 403 || (asGuest && response.status === 401))
-    return false;
-  if (!response.ok) return null;
-  const { data, errors } = (await response.json()) as {
-    data?: { document?: { document?: { id?: string } } } | null;
-    errors?: { extensions?: { code?: string } }[];
-  };
-  if (data?.document?.document?.id === driveId) return true;
-  return errors?.some(({ extensions }) => extensions?.code === "FORBIDDEN")
-    ? false
-    : null;
-}
-
 const unlock = createUnlock({
-  mayRead,
+  mayRead: async (url, driveId) => {
+    const token = await ambientRenownTokenProvider();
+    if (!token) return false;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        query:
+          "query($id:String!){ document(idOrSlug:$id){ document { id } } }",
+        variables: { id: driveId },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return false;
+    const { data } = (await response.json()) as {
+      data?: { document?: { document?: { id?: string } } } | null;
+    };
+    return data?.document?.document?.id === driveId;
+  },
   // A call goes on while the card is up.
   busy: () => voice.get().phase !== "idle",
   storage: () => sessionStorage,
