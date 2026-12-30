@@ -40,6 +40,8 @@ const calledAs = (name: unknown): string =>
     .replace(/[^\w.-]/g, "_")
     .slice(0, 128) || "unknown";
 
+const GROUP_FIRST = new RegExp(`^${TOOL_GROUP}/`);
+
 type Fn = {
   name: string;
   description?: string;
@@ -144,7 +146,8 @@ function responsesItem(given: unknown): Json[] {
         ? [
             {
               ...pick(item, ["type", "call_id"]),
-              name: calledAs(item.name),
+              // The group's name goes beside it, not in front of it as well.
+              name: calledAs(asText(item.name).replace(GROUP_FIRST, "")),
               arguments: asText(item.arguments),
               namespace: TOOL_GROUP,
             },

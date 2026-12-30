@@ -211,9 +211,10 @@ describe("what goes on to the AI", () => {
   });
 
   it("keeps a call beside its result, whatever name the model gave it", () => {
-    for (const [name, sent] of [
+    for (const [name, sent, toChatGpt = sent] of [
       ["read file", "read_file"],
-      ["power_chat/look", "power_chat_look"],
+      // ChatGPT gets the name of the group beside it.
+      ["power_chat/look", "power_chat_look", "look"],
       ["", "unknown"],
       ["x".repeat(200), "x".repeat(128)],
     ]) {
@@ -234,7 +235,7 @@ describe("what goes on to the AI", () => {
         ],
       });
       expect(input).toMatchObject([
-        { type: "function_call", call_id: "c1", name: sent },
+        { type: "function_call", call_id: "c1", name: toChatGpt },
         { type: "function_call_output", call_id: "c1" },
       ]);
     }

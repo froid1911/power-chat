@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "9e15f479926786342df53be5ab8de31fcd4cda38a057527e82ee5f0256f1e956";
+  "21ca48223d2f93d2947c7d161c3ce1f57d7b11f1da74d40cc3f9291c7d20c54e";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -110,6 +110,7 @@ var partNamed = (param) => CAN_GO.find((part) => param === part || /^[.[]/.test(
 var isInside = (url) => typeof url === "string" && /^data:/i.test(url);
 var isName = (name) => typeof name === "string" && /^[\\w.-]{1,128}$/.test(name);
 var calledAs = (name) => asText(name).replace(/[^\\w.-]/g, "_").slice(0, 128) || "unknown";
+var GROUP_FIRST = new RegExp(\`^\${TOOL_GROUP}/\`);
 function functionsIn(tools) {
   return asList(tools).flatMap((given) => {
     const tool = asObject(given) || {};
@@ -190,7 +191,7 @@ function responsesItem(given) {
       return asText(item.call_id) ? [
         {
           ...pick(item, ["type", "call_id"]),
-          name: calledAs(item.name),
+          name: calledAs(asText(item.name).replace(GROUP_FIRST, "")),
           arguments: asText(item.arguments),
           namespace: TOOL_GROUP
         }
