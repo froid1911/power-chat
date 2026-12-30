@@ -312,9 +312,45 @@ async function prepare(
   return !ready;
 }
 
+/** What had no words has some since a second try: the usual rules apply. */
+async function lookAgainAtEmpty(deps: VaultDeps): Promise<void> {
+  const { db } = deps;
+  const found = await db
+    .selectFrom("meeting_sends as send")
+    .innerJoin(
+      "recording_files as file",
+      "file.recording_id",
+      "send.recording_id",
+    )
+    .innerJoin("recording_lines as line", "line.file_id", "file.id")
+    .innerJoin("recording_answers as answer", (join) =>
+      join
+        .onRef("answer.recording_id", "=", "send.recording_id")
+        .onRef("answer.user_id", "=", "line.user_id"),
+    )
+    .select("send.recording_id")
+    .distinct()
+    .where("send.state", "=", "EMPTY")
+    .where("file.state", "!=", "UNWANTED")
+    .where("line.text", "!=", "")
+    .where("answer.agreed", "=", 1)
+    .execute();
+  for (const { recording_id: id } of found) {
+    await db
+      .updateTable("meeting_sends")
+      .set({ state: "TOLD" })
+      .where("recording_id", "=", id)
+      .where("state", "=", "EMPTY")
+      .execute();
+    const recording = await recordingById(db, id);
+    if (recording) deps.changed(recording);
+  }
+}
+
 /** True while there is more to do soon. */
 export async function tendVault(deps: VaultDeps): Promise<boolean> {
   const { db } = deps;
+  await lookAgainAtEmpty(deps);
   const sends = await db
     .selectFrom("meeting_sends")
     .selectAll()

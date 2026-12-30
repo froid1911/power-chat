@@ -430,6 +430,31 @@ describe("a meeting whose missing text is tried again", () => {
       );
     },
   );
+
+  it.each([
+    [false, "READY"],
+    [true, "TOLD"],
+  ] as const)(
+    "isn't empty any more when its text came before an update (private: %s)",
+    async (isPrivate, then) => {
+      await on();
+      const one = await meeting({ private: isPrivate });
+      await db.updateTable("meeting_sends").set({ state: "EMPTY" }).execute();
+      await tend();
+      expect(await state(one.id)).toBe(then);
+    },
+  );
+
+  it("stays empty without a word of anyone who agrees", async () => {
+    await on();
+    const one = await meeting();
+    await db.updateTable("meeting_sends").set({ state: "EMPTY" }).execute();
+    await db.updateTable("recording_answers").set({ agreed: 0 }).execute();
+    const changed = vi.spyOn(deps, "changed");
+    await tend();
+    expect(await state(one.id)).toBe("EMPTY");
+    expect(changed).not.toHaveBeenCalled();
+  });
 });
 
 describe("the text for the vault", () => {
