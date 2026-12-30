@@ -1647,16 +1647,23 @@ function parseParagraph(
   }
   parts.push(current);
   const label = listLabel(run.numbering, props.numId ?? "0", props.ilvl);
+  // One number for an item, where its text begins. What follows a page break is
+  // in line with that text.
+  const begins = Math.max(
+    parts.findIndex((inlines) =>
+      inlines.some((each) => each.kind !== "TEXT" || each.text.trim() !== ""),
+    ),
+    0,
+  );
   const segments = parts.map((inlines, index): DocxParagraph => ({
     kind: "PARAGRAPH",
     inlines,
     align: props.align,
     rtl: props.rtl,
     heading,
-    // What follows a page break goes on in the same item, below its text.
-    label: index === 0 ? label : null,
+    label: index === begins ? label : null,
     indentPt: props.indentPt,
-    firstLinePt: index === 0 || label === null ? props.firstLinePt : 0,
+    firstLinePt: index <= begins || label === null ? props.firstLinePt : 0,
     spaceBeforePt: props.spaceBeforePt,
     spaceAfterPt: props.spaceAfterPt,
     background: props.background,
