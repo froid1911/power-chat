@@ -263,6 +263,17 @@ describe("drawing", () => {
     ).toBe("A title a 66.7% b 33.3%");
   });
 
+  it("never shows a share that isn't known as nothing", () => {
+    const parts = ["a", "b", "c"];
+    expect(inWords(drawn("SHARES", parts, [3, 1, null]))).toBe(
+      "A title 100% = 4 a 75% 3 b 25% 1 c –",
+    );
+    const given = drawn("SHARES", parts, [60, 40, null], { unit: "%" });
+    expect(inWords(given)).toBe("A title a 60% b 40% c –");
+    // What is known to be nothing stays so.
+    expect(inWords(drawn("SHARES", parts, [3, 1, 0]))).toContain("c 0% 0");
+  });
+
   it("stacks parts with their sum", () => {
     const html = drawn("STACKED", ["a", "b"], { x: [30, 10], y: [10, 0] });
     expect(styles(html, "p")).toEqual(["width:100%", "width:25%"]);

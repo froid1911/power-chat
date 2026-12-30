@@ -110,6 +110,10 @@ export function drawShares(chart: ChartOf): Drawn {
   const amount = writerFor(values, chart);
   const amounts = !given && values.some((value, at) => value !== shares[at]);
   const rows = labels.map((label, at) => {
+    if (series[0].values[at] === null) {
+      // Under the other shares, not under their amounts.
+      return `<dt>${escaped(label)}<dd><b>–${amounts ? " <u></u>" : ""}</b>`;
+    }
     const share = shares[at];
     const own = values[at];
     const style = `width:${tenth(share)}%${share < 1 ? ";min-width:2px" : ""}`;
