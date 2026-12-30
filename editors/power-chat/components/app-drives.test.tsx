@@ -195,3 +195,13 @@ it("keeps what shows when a drive that was left answers late", async () => {
   reads["chat-a"].fail(new Error("Too slow."));
   expect(await look()).toContain("couldn't be set up for C: No answer.");
 });
+
+it("keeps why a drive couldn't be set up when another one fails later", async () => {
+  await goTo("A");
+  await goTo("B");
+  asked.B.fail(new Error("No room."));
+  expect(await look()).toContain("couldn't be set up for B: No room.");
+  asked.A.fail(new Error("Too slow."));
+  expect(await look()).toContain("couldn't be set up for B: No room.");
+  expect(await goTo("A")).toContain("couldn't be set up for A: Too slow.");
+});

@@ -60,8 +60,9 @@ export function PowerChatApp() {
     id ?? drive?.header.id ?? null,
     signedInId ?? stored?.id ?? null,
   );
-  const [failed, setFailed] = useState<{ driveId: string; why: string }>();
-  const setupError = failed?.driveId === driveId ? failed?.why : undefined;
+  /** Why drives couldn't be set up, by their ids. */
+  const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
+  const setupError = driveId ? failed[driveId] : undefined;
   const [attempt, setAttempt] = useState(0);
   /** The drives whose setup is under way: each has its own. */
   const settingUp = useRef(new Set<string>());
@@ -111,13 +112,11 @@ export function PowerChatApp() {
         // With a server already here (say, for someone who can't change the
         // drive), chat still works; the error matters only when there's none.
         if (!id) {
-          setFailed({
-            driveId,
-            why:
-              (e as { code?: string }).code === "FORBIDDEN"
-                ? "you can't change this drive, so you can't start its chat. Ask someone who can edit it to open it first"
-                : e.message,
-          });
+          const why =
+            (e as { code?: string }).code === "FORBIDDEN"
+              ? "you can't change this drive, so you can't start its chat. Ask someone who can edit it to open it first"
+              : e.message;
+          setFailed((all) => ({ ...all, [driveId]: why }));
         } else ensured.current.add(driveId);
       })
       .finally(() => {
@@ -196,7 +195,7 @@ export function PowerChatApp() {
               </p>
               <PrimaryButton
                 onClick={() => {
-                  setFailed(undefined);
+                  setFailed({});
                   setAttempt((n) => n + 1);
                   if (id) void refresh(id);
                 }}
