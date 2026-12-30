@@ -375,6 +375,26 @@ it("asks for the jobs once, and again only when something is new", async () => {
   expect(await asked()).toBe(before + 1);
 });
 
+it("keeps the newer list of jobs when an older answer comes last", async () => {
+  const job = (title: string) =>
+    ({ id: title, title, task: "", state: "ON", when: newWhen() }) as BotJob;
+  const [first, second] = [waiting<BotJob[]>(), waiting<BotJob[]>()];
+  const botJobs = vi.fn(second.ask).mockImplementationOnce(first.ask);
+  const props = { ...page, api: { botJobs } } as unknown as BotPageProps;
+  const look = open(() => BotJobs(props));
+  look();
+  now.hear({ kind: "BOT_JOB" });
+  await settle();
+  expect(botJobs).toHaveBeenCalledTimes(2);
+  second.done([job("Newer")]);
+  await settle();
+  expect(look()).toContain("Newer");
+  first.done([job("Older")]);
+  await settle();
+  expect(look()).toContain("Newer");
+  expect(look()).not.toContain("Older");
+});
+
 it("finishes a sign-in once, and knows how it went when opened again", async () => {
   const back = (code: string) => ({
     ...{ botId: "1", settingUp: false, answer: { code, state: "s" } },

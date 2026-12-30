@@ -53,14 +53,19 @@ export function BotJobs(props: BotPageProps) {
   const add = useRef<HTMLButtonElement>(null);
   /** Counts what is changed here: a slower answer can't undo it. */
   const changes = useRef(0);
+  /** Which question the list answers: an older one can't replace it. */
+  const asked = useRef(0);
+  const answered = useRef(0);
   const load = useCallback(async () => {
     const before = changes.current;
+    const nth = ++asked.current;
     const [all, triggers, hooks] = await Promise.all([
       api.botJobs(serverId, zoneHere(), memberId),
       hasTriggers ? api.botTriggers(serverId, memberId) : [],
       hasTriggers ? api.webhooks(serverId, me.id) : [],
     ]);
-    if (before !== changes.current) return;
+    if (before !== changes.current || nth < answered.current) return;
+    answered.current = nth;
     setJobs(all);
     setTriggers(triggers);
     setHooks(hooks);
