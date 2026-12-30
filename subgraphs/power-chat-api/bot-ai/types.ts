@@ -87,6 +87,11 @@ export type AskLimits = {
   maxCostUsd: number;
   /** The same once others are done, if they need nothing of what they hold. */
   laterCostUsd?: number;
+  /**
+   * What was paid beside the AI. It brings the last answer nearer, but is
+   * never why there is none.
+   */
+  besideUsd?: number;
 };
 
 /**

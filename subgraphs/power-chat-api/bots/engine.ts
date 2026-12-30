@@ -1285,8 +1285,11 @@ export class Engine {
   private async limits(job: Job, row: BotRow): Promise<AskLimits> {
     const { task } = job;
     if (!task) {
-      const maxCostUsd = inDollars(job.money - job.ofPictures) / OVER;
-      return { maxSteps: MOST_STEPS, maxCostUsd };
+      return {
+        maxSteps: MOST_STEPS,
+        maxCostUsd: inDollars(job.money) / OVER,
+        besideUsd: inDollars(job.ofPictures) / OVER,
+      };
     }
     const now = (await botById(await this.deps.db(), row.id)) ?? row;
     const left = (await this.hold(now, job)) ?? 0;

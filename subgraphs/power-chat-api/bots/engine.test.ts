@@ -731,8 +731,12 @@ describe("the limits", () => {
           () => "painted",
           (error: Error) => error.message,
         );
-      const look = async () =>
-        most.push(((await limits?.())?.maxCostUsd ?? 0) * 1.25);
+      const look = async () => {
+        const { maxCostUsd = 0, besideUsd = 0 } = (await limits?.()) ?? {};
+        most.push((maxCostUsd - besideUsd) * 1.25);
+        // It is no reason to end without an answer.
+        expect(maxCostUsd * 1.25).toBeCloseTo(0.25, 5);
+      };
       onCost?.(0.02);
       await look();
       told.push(await paint());

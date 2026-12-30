@@ -322,6 +322,22 @@ describe("limits", () => {
     expect(sent[1].body.tool_choice).toBe("none");
   });
 
+  it("one last answer too when something else took the rest", async () => {
+    const { fetch, sent } = standIn(
+      wants([["read", "{}"]], 0.08),
+      says("In short.", 0.08),
+    );
+    const result = await ask({
+      fetch,
+      tools: [tool("read")],
+      maxCostUsd: 0.25,
+      limits: () =>
+        Promise.resolve({ maxSteps: 9, maxCostUsd: 0.25, besideUsd: 0.15 }),
+    });
+    expect(result).toMatchObject({ ok: true, endedBy: "COST" });
+    expect(sent[1].body.tool_choice).toBe("none");
+  });
+
   it("none when the money is gone", async () => {
     const { fetch, sent } = standIn(wants([["read", "{}"]], 0.4));
     const result = await ask({ fetch, tools: [tool("read")], maxCostUsd: 0.1 });

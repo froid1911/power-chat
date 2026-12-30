@@ -165,6 +165,7 @@ class Work {
   private maxSteps: number;
   private maxCostUsd: number;
   private laterCostUsd = 0;
+  private besideUsd = 0;
   private readonly gone = new AbortController();
   /** The request under way, whose cost nobody has told yet. */
   private open: { body: string; reader: Reader } | null = null;
@@ -205,6 +206,7 @@ class Work {
     this.maxSteps = limits.maxSteps;
     this.maxCostUsd = limits.maxCostUsd;
     this.laterCostUsd = limits.laterCostUsd ?? 0;
+    this.besideUsd = limits.besideUsd ?? 0;
   }
 
   /** What was said meanwhile, as a message. */
@@ -345,7 +347,8 @@ class Work {
   /** For how many more requests there is money, if the next one costs this. */
   private left(next: number, most: number): "NONE" | "ONE" | "MORE" {
     if (this.cost.usd + next > most * OVER) return "NONE";
-    return this.cost.usd + 2 * next > most ? "ONE" : "MORE";
+    const all = this.cost.usd + this.besideUsd + 2 * next;
+    return all > most ? "ONE" : "MORE";
   }
 
   /** The same by the limits as they are now, or as they are in a moment. */
