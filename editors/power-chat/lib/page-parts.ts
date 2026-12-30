@@ -198,16 +198,21 @@ function besideCards(page: Document): void {
 export function readyGroups(page: Document): void {
   const main = page.querySelector("main.pc-page");
   if (!main) return;
-  const all = [...main.children];
+  // Words right in the page count as a paragraph, and go where one would.
+  const all = [...main.childNodes].filter(
+    (node): node is Element | Text =>
+      node.nodeType === 1 ||
+      (node.nodeType === 3 && !!node.textContent?.trim()),
+  );
   const found = groupsIn(
     all.map((one) => ({
-      tag: one.localName,
+      tag: "localName" in one ? one.localName : "p",
       letters: one.textContent.trim().length,
-      isPlain: one.classList.length === 0,
+      isPlain: !("classList" in one) || one.classList.length === 0,
     })),
   );
   if (!found) return besideCards(page);
-  const into = (name: string, those: Element[], className = "") => {
+  const into = (name: string, those: (Element | Text)[], className = "") => {
     const box = page.createElement(name);
     if (className) box.className = className;
     those[0].before(box);

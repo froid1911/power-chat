@@ -1,6 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { drawsItself } from "./code-block.js";
-import { groupsIn, hasParts, PARTS, readyTables } from "./page-parts.js";
+import {
+  groupsIn,
+  hasParts,
+  PARTS,
+  readyGroups,
+  readyTables,
+} from "./page-parts.js";
 import { isDark, themeFor, toTake } from "./page-theme.js";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -207,4 +213,78 @@ it("leaves a page alone that has parts of its own or much to say", () => {
     [],
   ])
     expect(groupsIn(pieces(...those)), those.join()).toBeNull();
+});
+
+/** As much of a page as moving its parts asks: `h3 One`, or loose words. */
+type Leaf = {
+  nodeType: number;
+  textContent: string;
+  localName?: string;
+  classList?: object;
+  before: (box: Box) => void;
+};
+type Box = { name: string; className: string; childNodes: (Leaf | Box)[] };
+function mainOf(...those: string[]) {
+  const take = (one: Leaf | Box) => {
+    for (const box of [main, ...made])
+      box.childNodes = box.childNodes.filter((other) => other !== one);
+  };
+  const place = (one: Leaf | Box) => (box: Box) => {
+    const { childNodes } = main;
+    main.childNodes = childNodes.toSpliced(childNodes.indexOf(one), 0, box);
+  };
+  const made: Box[] = [];
+  const main = {
+    ...{ name: "main", className: "" },
+    childNodes: [] as (Leaf | Box)[],
+    get children(): (Leaf | Box)[] {
+      return this.childNodes.filter((one) => "localName" in one);
+    },
+  };
+  main.childNodes = those.map((text) => {
+    const [, localName, said] = /^(?:(h\d|p|ul|b) )?([^]*)$/.exec(text)!;
+    const leaf: Leaf = {
+      ...{ nodeType: localName ? 1 : 3, textContent: said },
+      ...(localName && { localName, classList: [] }),
+      before: (box) => place(leaf)(box),
+    };
+    return leaf;
+  });
+  readyGroups({
+    querySelector: () => main,
+    querySelectorAll: () => [],
+    createElement(name: string) {
+      const box: Box & Record<string, unknown> = {
+        ...{ name, className: "", childNodes: [] },
+        before: (other: Box) => place(box)(other),
+        append(...parts: (Leaf | Box)[]) {
+          parts.forEach(take);
+          box.childNodes.push(...parts);
+        },
+      };
+      made.push(box);
+      return box;
+    },
+  } as unknown as Document);
+  const write = (one: Leaf | Box): string =>
+    "name" in one
+      ? `${one.className || one.name}(${one.childNodes.map(write).join(", ")})`
+      : one.textContent.trim();
+  return main.childNodes.map(write).filter(Boolean).join(", ");
+}
+
+it("keeps words that stand right in the page under their heading", () => {
+  expect(mainOf("h2 Hi", "p Lead", "h3 One", "ul a", "h3 Two", "p b")).toBe(
+    "header(Hi, Lead), cards(article(One, a), article(Two, b))",
+  );
+  expect(
+    mainOf("h2 Hi", "\n", "Lead", "h3 One", "loose", "h3 Two", "p b", "more"),
+  ).toBe("header(Hi, Lead), cards(article(One, loose), article(Two, b, more))");
+  expect(mainOf("h3 One", "ul a", "loose", "h3 Two", "p b")).toBe(
+    "cards(article(One, a, loose), article(Two, b))",
+  );
+  // Words with a bold one among them are one sentence, and stay it.
+  expect(mainOf("h3 One", "so", "b very", "good", "h3 Two", "p b")).toBe(
+    "One, so, very, good, Two, b",
+  );
 });
