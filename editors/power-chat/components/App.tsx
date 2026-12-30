@@ -37,7 +37,8 @@ export function PowerChatApp() {
   const signedInId = session.address;
   usePushSignOut();
   const [drive, dispatchDrive] = useSelectedDriveSafe();
-  const { id, state, hasDoc, live, setCreated, refresh, loaded, problem } =
+  const driveId = drive?.header.id;
+  const { id, state, hasDoc, live, addCreated, refresh, loaded, problem } =
     useDriveServer(api);
   const refreshHere = useCallback(() => {
     if (id) void refresh(id);
@@ -59,12 +60,13 @@ export function PowerChatApp() {
     id ?? drive?.header.id ?? null,
     signedInId ?? stored?.id ?? null,
   );
-  const [setupError, setSetupError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ driveId: string; why: string }>();
+  const setupError = failed?.driveId === driveId ? failed?.why : undefined;
   const [attempt, setAttempt] = useState(0);
-  const settingUp = useRef(false);
+  /** The drives whose setup is under way: each has its own. */
+  const settingUp = useRef(new Set<string>());
   const iconTried = useRef<string | null>(null);
   const ensured = useRef(new Set<string>());
-  const driveId = drive?.header.id;
   const driveName = drive ? getDriveName(drive) : "this drive";
 
   // Give the drive the Power Chat tile, signed by the person opening it, once
@@ -91,14 +93,14 @@ export function PowerChatApp() {
   // time, and the Power Chat tile when it has no icon. The API returns the
   // existing server when it's there, so a stale list here creates nothing twice.
   useEffect(() => {
-    if (!me || !driveId || !loaded || banned || settingUp.current) return;
-    if (ensured.current.has(driveId)) return;
-    settingUp.current = true;
+    if (!me || !driveId || !loaded || banned) return;
+    if (ensured.current.has(driveId) || settingUp.current.has(driveId)) return;
+    settingUp.current.add(driveId);
     api
       .ensureServer(driveId, me)
       .then((serverId) => {
         ensured.current.add(driveId);
-        if (!hasDoc) setCreated(serverId);
+        if (!hasDoc) addCreated(driveId, serverId);
         return live ? undefined : refresh(serverId);
       })
       .catch((e: Error) => {
@@ -109,15 +111,17 @@ export function PowerChatApp() {
         // With a server already here (say, for someone who can't change the
         // drive), chat still works; the error matters only when there's none.
         if (!id) {
-          setSetupError(
-            (e as { code?: string }).code === "FORBIDDEN"
-              ? "you can't change this drive, so you can't start its chat. Ask someone who can edit it to open it first"
-              : e.message,
-          );
+          setFailed({
+            driveId,
+            why:
+              (e as { code?: string }).code === "FORBIDDEN"
+                ? "you can't change this drive, so you can't start its chat. Ask someone who can edit it to open it first"
+                : e.message,
+          });
         } else ensured.current.add(driveId);
       })
       .finally(() => {
-        settingUp.current = false;
+        settingUp.current.delete(driveId);
       });
   }, [
     api,
@@ -128,7 +132,7 @@ export function PowerChatApp() {
     live,
     id,
     refresh,
-    setCreated,
+    addCreated,
     attempt,
     // Let in again, it is set up as on a first visit.
     banned,
@@ -192,7 +196,7 @@ export function PowerChatApp() {
               </p>
               <PrimaryButton
                 onClick={() => {
-                  setSetupError(null);
+                  setFailed(undefined);
                   setAttempt((n) => n + 1);
                   if (id) void refresh(id);
                 }}

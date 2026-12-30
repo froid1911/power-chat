@@ -7,7 +7,7 @@ import {
   useSelectedDriveSafe,
 } from "@powerhousedao/reactor-browser";
 import { ChatServer } from "document-models/chat-server";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatApi } from "./api.js";
 import {
   nodeIn,
@@ -56,7 +56,8 @@ export function useDriveServer(api: ChatApi) {
   // Drawn anew when Connect gets another client: what it reads changes then.
   useReactorClient();
   const driveId = drive?.header.id;
-  const [created, setCreated] = useState<string | null>(null);
+  /** The servers made in this session, by their drive. */
+  const [created, setCreated] = useState<Readonly<Record<string, string>>>({});
   const [fresh, setFresh] = useState<{
     id: string;
     revision: number;
@@ -75,7 +76,16 @@ export function useDriveServer(api: ChatApi) {
   // Nearly always there is one. Of several, only they say which is the oldest.
   const several = useDocumentsByIds(ids.length > 1 ? ids : undefined);
   const listed = oldest(several) ?? ids[0];
-  const id = listed ?? created;
+  const id = listed ?? (driveId ? created[driveId] : null) ?? null;
+  const shown = useRef(id);
+  useEffect(() => {
+    shown.current = id;
+  }, [id]);
+  const addCreated = useCallback(
+    (drive: string, serverId: string) =>
+      setCreated((all) => ({ ...all, [drive]: serverId })),
+    [],
+  );
 
   // The page has at most an old copy of what stays on the Switchboard.
   const isOld = !!driveId && !!servedDrive(driveId) && readsOwnReactor();
@@ -88,6 +98,8 @@ export function useDriveServer(api: ChatApi) {
     async (serverId: string) => {
       try {
         const latest = await api.documentState(serverId);
+        // Of a drive that was left meanwhile, it would replace what shows.
+        if (shown.current !== serverId) return;
         setFailed(latest ? null : { id: serverId, why: CLOSED });
         if (!latest) return;
         setFresh({
@@ -96,6 +108,7 @@ export function useDriveServer(api: ChatApi) {
           state: latest.global as ServerState,
         });
       } catch (error) {
+        if (shown.current !== serverId) return;
         setFailed({ id: serverId, why: (error as Error).message });
       }
     },
@@ -147,7 +160,7 @@ export function useDriveServer(api: ChatApi) {
     hasDoc: !!listed,
     /** Its changes come by themselves. */
     live,
-    setCreated,
+    addCreated,
     refresh,
     /** Whether it is known by now, or known to be missing. */
     loaded: !listed || !!state || problem !== null,

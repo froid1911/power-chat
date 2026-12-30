@@ -36,6 +36,7 @@ vi.mock("react", async (real) => ({
   ...(await real<object>()),
   useMemo: (make: () => unknown, deps: unknown[]) => useMemo(make, deps),
   useCallback: (call: unknown, deps: unknown[]) => useMemo(() => call, deps),
+  useRef: (current: unknown) => useMemo(() => ({ current }), []),
   useState: (first: unknown) => {
     const mine = cell();
     mine.set ??= (value: unknown) => {
