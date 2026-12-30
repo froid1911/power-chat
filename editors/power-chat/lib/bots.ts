@@ -16,7 +16,7 @@ import type {
 } from "./api.js";
 import { isBot } from "./bot-ids.js";
 import { AVATAR_COLORS } from "./identity.js";
-import { meansAll, meansThem } from "./mentions.js";
+import { meansAll, meansThem, mentionHandle } from "./mentions.js";
 import { mentionsIn } from "./message-text.js";
 
 export { botIdOf, isBot } from "./bot-ids.js";
@@ -487,20 +487,26 @@ export function taskMinutesProblem(typed: string): string | null {
 /** Someone else a mention could mean. */
 type Other = { id: string; name: string };
 
-/** The bots that a text mentions by name, among a chat's members. */
+/**
+ * The bots that a text speaks to by name, among a chat's members. As on the
+ * server, the beginning of a name counts only while it is nobody else's.
+ */
 export function botsMentioned(text: string, members: readonly Other[]) {
   const handles = mentionsIn(text).filter((handle) => !meansAll(handle));
   if (handles.length === 0) return [];
-  return members.filter(
-    (member) =>
-      isBot(member.id) &&
-      handles.some((handle) =>
-        meansThem(handle, {
-          name: member.name,
-          others: members.filter((m) => m.id !== member.id).map((m) => m.name),
-        }),
-      ),
-  );
+  const keyOf = (name: string) => mentionHandle(name).toLowerCase();
+  return members.filter(({ id, name }) => {
+    if (!isBot(id)) return false;
+    const others = members.filter((m) => m.id !== id).map((m) => m.name);
+    return handles.some((handle) => {
+      const said = handle.toLowerCase();
+      return (
+        meansThem(handle, { name, others }) &&
+        (said === keyOf(name) ||
+          !others.some((other) => keyOf(other).startsWith(said)))
+      );
+    });
+  });
 }
 
 export type Obstacle = {

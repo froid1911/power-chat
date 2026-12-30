@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { speaksTo } from "../../../subgraphs/power-chat-api/bots/text.js";
 import type { Bot, BotFace, BotModel } from "./api.js";
 import {
   botsMentioned,
@@ -232,6 +233,18 @@ describe("writing to one", () => {
     expect(botsMentioned("@here when?", hera)).toEqual([]);
     expect(botsMentioned("@heret when?", hera)).toEqual(hera);
     expect(named("`@Ada`")).toEqual([]);
+  });
+  it("isn't meant by a beginning that others share, as on the server", () => {
+    const [, ada] = members;
+    const adam = { id: "0x2", name: "Adam" };
+    for (const [text, is] of [
+      ["@Ad when?", false],
+      ["@Ada when?", true],
+    ] as const) {
+      expect(botsMentioned(text, [ada, adam])).toEqual(is ? [ada] : []);
+      expect(speaksTo(text, ada, [ada, adam])).toBe(is);
+    }
+    expect(botsMentioned("@Ad when?", [ada])).toEqual([ada]);
   });
   it("tells why it won't answer here", () => {
     const why = (more: Partial<BotFace>, channel: string | null = "general") =>
