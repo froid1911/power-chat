@@ -78,9 +78,11 @@ export class BeingHere {
   ) {
     const read = once(request.clients.read);
     // Checks take their time: a report overtaken by a later one of the
-    // same window, such as that it left, no longer counts.
+    // same window, such as that it left, no longer counts. One from the next
+    // chat leaves it standing here, but not for what is in view in all chats.
     const windowId = args.windowId?.slice(0, 64) ?? "";
-    const latest = online().arrived(windowId);
+    const latest = online().arrived(windowId, args.serverId.slice(0, 64));
+    const latestAnywhere = online().arrived(windowId);
     await this.deps.access.assertCanUseServer(
       args.serverId,
       request,
@@ -92,7 +94,8 @@ export class BeingHere {
     if (latest() && args.windowId && args.windowId.length <= 64 && userId) {
       const active = !!args.active && !args.leaving;
       // In this server's chat, and so with their conversations in view.
-      for (const place of [args.serverId, ""]) {
+      const places = latestAnywhere() ? [args.serverId, ""] : [args.serverId];
+      for (const place of places) {
         activeWindows().note(
           placeKey(userId, place),
           args.windowId,
@@ -110,17 +113,19 @@ export class BeingHere {
         const { serverId } = args;
         publish({ kind: "IN_USE", serverId, at: now(), only: userId });
       }
-      // Sound turned off, or the window is going: forget it first.
-      chimingDevices().end(args.windowId);
-      if (args.chimes && args.chimes.length <= 1024 && !args.leaving) {
-        // For this server's channels, and for conversations.
-        for (const place of [args.serverId, ""]) {
-          chimingDevices().note(
-            deviceKey(userId, place, args.chimes),
-            args.windowId,
-            true,
-            Date.now(),
-          );
+      if (latestAnywhere()) {
+        // Sound turned off, or the window is going: forget it first.
+        chimingDevices().end(args.windowId);
+        if (args.chimes && args.chimes.length <= 1024 && !args.leaving) {
+          // For this server's channels, and for conversations.
+          for (const place of places) {
+            chimingDevices().note(
+              deviceKey(userId, place, args.chimes),
+              args.windowId,
+              true,
+              Date.now(),
+            );
+          }
         }
       }
     }

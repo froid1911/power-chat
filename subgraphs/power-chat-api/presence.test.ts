@@ -55,16 +55,31 @@ it("knows a report that a later one of the same window overtook", () => {
   expect(phone()).toBe(true);
 });
 
+it("counts a window's reports for each chat, and all together", () => {
+  const book = new PresenceBook();
+  const leavingA = book.arrived("desk", "a");
+  const anywhere = book.arrived("desk");
+  const inB = book.arrived("desk", "b");
+  book.arrived("desk");
+  expect(leavingA()).toBe(true);
+  expect(inB()).toBe(true);
+  expect(anywhere()).toBe(false);
+  book.arrived("desk", "a");
+  expect(leavingA()).toBe(false);
+  book.end("desk");
+  expect(inB()).toBe(false);
+});
+
 it("doesn't believe a window that said it is open just after it closed", () => {
   const book = new PresenceBook();
-  const before = book.arrived("desk", 1000);
+  const before = book.arrived("desk", "", 1000);
   book.end("desk", 1000);
-  const after = book.arrived("desk", 1004);
+  const after = book.arrived("desk", "", 1004);
   expect(before()).toBe(false);
   expect(after()).toBe(false);
-  expect(book.arrived("phone", 1004)()).toBe(true);
+  expect(book.arrived("phone", "", 1004)()).toBe(true);
   // The browser's Back shows the same page again.
-  expect(book.arrived("desk", 4000)()).toBe(true);
+  expect(book.arrived("desk", "", 4000)()).toBe(true);
   for (let i = 0; i < 100; i++) book.end(`w${i}`, 10_000 + i * 1000);
   expect(book).toHaveProperty("closed.size", 3);
 });

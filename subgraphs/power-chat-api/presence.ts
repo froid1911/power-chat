@@ -37,14 +37,16 @@ export class PresenceBook {
 
   /**
    * Notes a window's report; the answer tells whether it still counts: it is
-   * the window's last, and the window hasn't closed. It would keep someone
+   * the window's last from this chat, or with "" from any, and the window
+   * hasn't closed. It would keep someone
    * online, and their phone quiet, for a minute after they left.
    */
-  arrived(windowId: string, at = Date.now()): () => boolean {
+  arrived(windowId: string, serverId = "", at = Date.now()): () => boolean {
     if (!windowId) return () => true;
+    const key = `${windowId}\n${serverId}`;
     const mine = ++this.count;
-    this.arrivals.delete(windowId);
-    this.arrivals.set(windowId, mine);
+    this.arrivals.delete(key);
+    this.arrivals.set(key, mine);
     if (this.arrivals.size > 10_000) {
       for (const oldest of this.arrivals.keys()) {
         this.arrivals.delete(oldest);
@@ -52,7 +54,7 @@ export class PresenceBook {
       }
     }
     return () =>
-      (this.arrivals.get(windowId) ?? mine) === mine &&
+      (this.arrivals.get(key) ?? mine) === mine &&
       // One that comes back, by the browser's Back, reports again.
       at - (this.closed.get(windowId) ?? -Infinity) >= LAST_WORDS_MS;
   }
