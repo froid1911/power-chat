@@ -348,12 +348,15 @@ export class MessageStore {
     const { job } = await write.readable;
     const outcome = outcomesOf(job)[0];
     if (outcome && outcome.kind !== "applied") throw rejection(outcome);
-    const updated =
-      (await this.messageFromBucket(
-        clients.read,
-        message.bucketId,
-        message.id,
-      )) ?? message;
+    const stored = await this.messageFromBucket(
+      clients.read,
+      message.bucketId,
+      message.id,
+    );
+    // The bucket can't quote an original that lies in an earlier one.
+    const updated = stored
+      ? { ...stored, reply: stored.reply ?? message.reply }
+      : message;
     remember(updated);
     publish({
       kind,

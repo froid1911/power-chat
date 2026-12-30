@@ -1,5 +1,6 @@
 import { MessageBucket } from "../../../document-models/message-bucket/index.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CACHE_KEY } from "../core/cache.js";
 import type { MessageDto } from "../core/types.js";
 import { MessageChanges } from "./changing.js";
 import { assertFits, MessageStore } from "./storing.js";
@@ -208,4 +209,40 @@ describe("changing a message", () => {
     await back("👍");
     expect(applyToMessage).toHaveBeenCalledTimes(2);
   });
+});
+
+it("keeps the quote of a changed reply whose original is in an earlier bucket", async () => {
+  const holder = globalThis as unknown as Record<symbol, unknown>;
+  // As after a restart: nothing is remembered.
+  delete holder[CACHE_KEY];
+  const { actions, reducer, utils } = MessageBucket;
+  let bucket = [
+    actions.initBucket({
+      ...{ serverId: "s", channelId: "c", sequence: 1, capacity: 5 },
+      openedAt: at,
+    }),
+    actions.postMessage({
+      ...{ id: "answer", authorId: "ann", authorName: "Ann" },
+      ...{ content: "Yes.", createdAt: at, replyToId: "question" },
+    }),
+  ].reduce((doc, action) => reducer(doc, action), utils.createDocument());
+  const clients = {
+    read: { get: () => Promise.resolve(bucket) },
+    write: {
+      execute: (_id: string, _branch: string, [action]: never[]) => {
+        bucket = reducer(bucket, action);
+        return Promise.resolve({ readable: Promise.resolve({ job: {} }) });
+      },
+    },
+  };
+  const store = new MessageStore({} as never);
+  const reply = { id: "question", content: "Shall we?" };
+  const changed = await store.applyToMessage(
+    clients as never,
+    { id: "answer", bucketId: "bucket-1", reply } as MessageDto,
+    actions.addReaction({ messageId: "answer", emoji: "👍", userId: "bob" }),
+    "MESSAGE_UPDATED",
+  );
+  delete holder[CACHE_KEY];
+  expect(changed).toMatchObject({ reactions: [{ emoji: "👍" }], reply });
 });
