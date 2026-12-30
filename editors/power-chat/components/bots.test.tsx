@@ -251,6 +251,20 @@ it("can be stopped by those who may", () => {
   expect(line(false)).not.toContain("<button");
 });
 
+it("has the place where its work is read out before there is any", () => {
+  const html = draw(
+    <BotWorkLine
+      works={[]}
+      nameOf={() => "Ada"}
+      mayStop={() => true}
+      onStop={async () => {}}
+    />,
+  );
+  expect(html).toMatch(/^<span role="status"[^>]*><\/span>$/);
+  // What is hidden isn't watched for something to read out.
+  expect(html).not.toContain("empty:hidden");
+});
+
 describe("trying one on somebody's computer", () => {
   const trial = (more: Partial<Bot>, provider = "LOCAL") =>
     draw(

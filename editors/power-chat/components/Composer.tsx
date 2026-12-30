@@ -56,6 +56,7 @@ export function Composer({
   above,
   asks,
   works,
+  working = false,
 }: {
   channelName: string;
   disabledReason: string | null;
@@ -89,6 +90,8 @@ export function Composer({
   asks?: ReactNode;
   /** What bots are doing, beside who is typing. */
   works?: ReactNode;
+  /** Whether one does. */
+  working?: boolean;
 }) {
   const [text, setText] = useState(() => drafts.get(chat));
   useEffect(() => drafts.set(chat, text), [chat, text]);
@@ -498,7 +501,7 @@ export function Composer({
         </div>
       </div>
       <div className="relative flex min-h-6 items-center gap-1.5 px-1 text-[12.5px] text-[var(--pc-text-2)]">
-        {(typingLine || works) && (
+        {(typingLine || working) && (
           <span aria-hidden="true" className="flex items-center gap-[3px]">
             <span className="pc-typing-dot" />
             <span className="pc-typing-dot" />

@@ -1,0 +1,86 @@
+/** The open chat with its hooks, but no page. */
+import { beforeEach, expect, it, vi } from "vitest";
+import { hold } from "../lib/held-hooks.js";
+import type { Channel, ServerState } from "../lib/server.js";
+
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  ...(await import("../lib/held-hooks.js")).heldHooks,
+}));
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  useRenown: () => null,
+  useRenownUrl: () => undefined,
+  useAttachments: () => null,
+}));
+vi.mock("@tanstack/react-router", async (real) => ({
+  ...(await real<object>()),
+  useRouter: () => ({ history: { location: { state: {} } } }),
+}));
+const now = vi.hoisted(() => ({
+  view: {} as object,
+  inHand: false,
+  /** What "back" closes, the last one on top. */
+  back: [] as Array<() => void>,
+}));
+vi.mock("../lib/back.js", () => {
+  const useBack = (open: boolean, close: () => void) =>
+    void (open && now.back.push(close));
+  return {
+    useBack,
+    useBackInHand: (open: boolean, close: () => void) =>
+      useBack(open && now.inHand, close),
+  };
+});
+const nothing = () => undefined;
+vi.mock("../lib/chat.js", async (real) => ({
+  ...(await real<object>()),
+  useChat: () => ({
+    ...{ api: {}, serverId: "s", writer: "w", features: {}, works: {} },
+    ...{ me: { id: "0x1", name: "Tom" }, rooms: {} },
+  }),
+  useOutbox: () => ({}),
+  useChannel: () => ({ state: now.view }),
+  useTyping: () => [],
+  useBotWork: () => [],
+  useServicesIn: () => [],
+  useTasksIn: () => [],
+  useMeetsBots: nothing,
+}));
+vi.mock("../lib/use-pins.js", () => ({ usePins: () => ({ pins: null }) }));
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+
+const { ChatView } = await import("./ChatView.js");
+const { BotWorkLine } = await import("./BotWorkLine.js");
+const { Composer } = await import("./Composer.js");
+
+const channel = { id: "general", name: "general", kind: "TEXT" } as Channel;
+const state = {
+  ...{ members: [{ id: "0x1", name: "Tom", roleIds: [] }], roles: [] },
+  ...{ categories: [], channels: [channel] },
+} as unknown as ServerState;
+const open = () =>
+  hold(() => {
+    now.back = [];
+    return ChatView({
+      ...{ state, channel, stats: null, taskId: null, jumpRequest: null },
+      ...{ membersOpen: true, scaleOpen: false, silenced: false },
+      ...{ onJumpHandled: nothing, onToggleMembers: nothing },
+      ...{ onToggleScale: nothing, onSearch: nothing, notify: nothing },
+      ...{ onOpenNotifications: nothing, onTask: nothing },
+    });
+  });
+beforeEach(() => {
+  now.inHand = false;
+  now.view = {
+    ...{ messages: [], hasMore: false, hasNewer: false, loading: false },
+    ...{ loadingOlder: false, loadingNewer: false, retrying: false },
+    ...{ total: 0, tookMs: null, unseen: 0, error: null, highlightId: null },
+  };
+});
+
+it("has the line for bots at work before one works, without the dots", () => {
+  const { props } = open().find(({ type }) => type === Composer);
+  expect(props.works).toMatchObject({ type: BotWorkLine });
+  expect(props.working).toBe(false);
+});

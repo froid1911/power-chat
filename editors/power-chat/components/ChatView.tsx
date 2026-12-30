@@ -1196,24 +1196,23 @@ export function ChatView({
             <TaskAsks tasks={asking} nameOf={botName} onOpen={onTask} />
           )
         }
+        working={working.length > 0}
         works={
-          working.length > 0 && (
-            <BotWorkLine
-              works={working}
-              nameOf={botName}
-              mayStop={(work) =>
-                work.askerId === me.id ||
-                faces.get(work.botId)?.owner === me.id ||
-                (!talk && canModerate)
-              }
-              onStop={(work) =>
-                api
-                  .stopBot(work.serverId, work.runId)
-                  .then(() => works.end(work.runId))
-                  .catch((e: Error) => notify(e.message))
-              }
-            />
-          )
+          <BotWorkLine
+            works={working}
+            nameOf={botName}
+            mayStop={(work) =>
+              work.askerId === me.id ||
+              faces.get(work.botId)?.owner === me.id ||
+              (!talk && canModerate)
+            }
+            onStop={(work) =>
+              api
+                .stopBot(work.serverId, work.runId)
+                .then(() => works.end(work.runId))
+                .catch((e: Error) => notify(e.message))
+            }
+          />
         }
       />
     </section>

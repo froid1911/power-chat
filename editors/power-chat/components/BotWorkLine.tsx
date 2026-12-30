@@ -50,10 +50,10 @@ export function BotWorkLine({
   if (open && !several) setOpen(false);
   return (
     <>
-      {/* There before it says something: else that isn't read out. */}
+      {/* There before it says something, and not hidden: else that isn't read out. */}
       <span
         role="status"
-        className="min-w-0 truncate font-semibold text-[var(--pc-text)] empty:hidden"
+        className="min-w-0 truncate font-semibold text-[var(--pc-text)] empty:absolute!"
       >
         {line}
       </span>

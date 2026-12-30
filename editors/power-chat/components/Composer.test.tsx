@@ -16,7 +16,7 @@ const { Composer } = await import("./Composer.js");
 const { EmojiPicker } = await import("./EmojiPicker.js");
 
 const onSend = vi.fn();
-const open = () => {
+const open = (more: object = {}) => {
   const composer = hold(() =>
     Composer({
       channelName: "#general",
@@ -27,6 +27,7 @@ const open = () => {
       onTyping: () => undefined,
       typingNames: [],
       chat: "me|general",
+      ...more,
     }),
   );
   const field = () => composer.find(({ type }) => type === "textarea");
@@ -101,4 +102,14 @@ describe("an emoji from the picker", () => {
     drafts.set("me|general", "hi there");
     expect(open().pickEmoji("🚀")).toBe("hi there🚀");
   });
+});
+
+it("moves its dots only while a bot works, though the line is always there", () => {
+  const works = "the line";
+  const dots = (working: boolean) =>
+    open({ works, working })
+      .elements()
+      .filter(({ props }) => props.className === "pc-typing-dot").length;
+  expect(dots(false)).toBe(0);
+  expect(dots(true)).toBe(3);
 });
