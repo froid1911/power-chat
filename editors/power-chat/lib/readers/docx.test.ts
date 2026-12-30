@@ -614,6 +614,7 @@ it("shows signs as the font has them that the file names", async () => {
     `<w:rFonts w:ascii="${name}" w:hAnsi="${name}"/>`;
   const bullets = [
     ["Wingdings 3", "\uf075", "▶"],
+    ["Wingdings 3", "\uf0fc", "•"],
     ["Wingdings", "\uf075", "◆"],
     ["Wingdings", "§", "▪"],
     ["Webdings", "n", "■"],

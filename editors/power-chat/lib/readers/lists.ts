@@ -116,10 +116,13 @@ export const signsIn = (text: string, font: string | null): string => {
       : name === "symbol"
         ? { 0xf0b7: "•" }
         : {};
+  // Their numbers stand for other signs than those of Wingdings.
+  const others = /^(?:wingdings ?[23]|webdings|symbol)/.test(name);
   return symbolsIn(
     Array.from(text, (letter) => {
       const own = letter.codePointAt(0) ?? 0;
-      return signs[own < 0x100 ? 0xf000 + own : own] ?? letter;
+      const sign = signs[own < 0x100 ? 0xf000 + own : own];
+      return sign ?? (others && isOwnSign(own) ? "•" : letter);
     }).join(""),
   );
 };

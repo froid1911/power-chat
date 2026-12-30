@@ -817,11 +817,11 @@ function listLabel(
 
   if (level.format === "none") return null;
   if (level.format === "bullet") {
-    const sign = level.text === "" ? "•" : level.text;
+    const sign = signsIn(level.text === "" ? "•" : level.text, level.font);
     // The font Symbol has "-" and "*" where every font has them.
     return isSymbolFont(level.font) && !/^symbol/i.test(level.font.trim())
       ? lettersAsSymbols(sign, level.font)
-      : signsIn(sign, level.font);
+      : sign;
   }
   return level.text.replace(/%([1-9])/g, (whole, digit: string) => {
     const index = Number(digit) - 1;
