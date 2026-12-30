@@ -39,10 +39,16 @@ export function fitEdges(): void {
     ].map((width) => parseFloat(width) > 0);
   /** Light words are made for a dark chat, dark ones for white paper. */
   const isLight = (colour: string) => {
-    const [r, g, b] = (/^rgba?\(([^)]*)/.exec(colour)?.[1] ?? "0,0,0")
-      .split(",")
-      .map(Number);
-    return r * 0.299 + g * 0.587 + b * 0.114 > 140;
+    // "rgb(1, 2, 3)", "oklch(0.9 0.02 300)" or "color(srgb 0.9 0.9 0.9)".
+    const [kind, ...said] = colour.split(/[\s(),/]+/);
+    const [r, g, b] = (kind === "color" ? said.slice(1) : said).map(
+      (part) => Number(part) || 0,
+    );
+    // These begin with how light they are. All go by the same middle grey.
+    if (kind.startsWith("ok")) return r > 0.64;
+    if (kind.startsWith("l")) return r > 58;
+    const grey = r * 0.299 + g * 0.587 + b * 0.114;
+    return grey > (kind === "color" ? 140 / 255 : 140);
   };
   /** What shows in a box: other boxes, and words of its own. */
   const shownIn = (box: Element) =>

@@ -200,3 +200,24 @@ it("leaves a bar as long as it is, and widens what only had room around it", () 
   expect(part("90%", {}, "Words")).toHaveProperty("width", "auto");
   expect(part("100%", colour, "Words")).toHaveProperty("width", "auto");
 });
+
+it("tells light words from dark ones however a browser writes the colour", () => {
+  const ground = (color: string) =>
+    fit(box("body", { color }, words())).set.background;
+  for (const pale of [
+    "oklch(0.93 0.02 300)",
+    "oklab(0.884884 0.0450105 0.0251871)",
+    "lab(93 1 -4)",
+    "color(srgb 0.9 0.9 0.9)",
+    "rgba(238, 234, 246, 0.9)",
+  ])
+    expect(ground(pale), pale).toBe("transparent");
+  for (const dark of [
+    "oklch(0.3 0.02 300)",
+    "oklch(none 0 0)",
+    "lch(30 5 300)",
+    "color(srgb 0 0 0 / 0.6)",
+    "rgb(34, 34, 34)",
+  ])
+    expect(ground(dark), dark).toBe("#fff");
+});
