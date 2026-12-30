@@ -223,7 +223,7 @@ export class JobTool {
     // edges: some languages write no blanks between words.
     const isSaid = (words: string) => {
       const whole = new RegExp(
-        String.raw`(?<![1-9](?=\p{N}))${plain(words)}(?!(?<=\p{N})\p{N})`,
+        String.raw`(?<![^\P{N}0]0*(?=\p{N}))${plain(words)}(?!(?<=\p{N})\p{N})`,
         "u",
       );
       return said.some((text) => whole.test(text));

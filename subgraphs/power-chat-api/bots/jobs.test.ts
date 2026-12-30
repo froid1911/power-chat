@@ -910,6 +910,17 @@ describe("a job that a bot proposes", () => {
     all.world.think = at("1:30");
     await all.ask("general-id", "cleo", "@Fred the invoices tomorrow, 11:30!");
     expect(all.contents().at(-1)).toMatch(/They didn't write these words/);
+    all.world.think = at("６:00");
+    await all.ask("general-id", "cleo", "@Fred the invoices tomorrow, １６:00");
+    expect(all.contents().at(-1)).toMatch(/They didn't write these words/);
+    all.world.think = proposes({
+      title: "The invoices",
+      task: "Remind us of the invoices",
+      when: { kind: "ONCE", inMinutes: 5 },
+      saidWhen: ["5 minutes"],
+    });
+    await all.ask("general-id", "cleo", "@Fred the invoices in 105 minutes");
+    expect(all.contents().at(-1)).toMatch(/They didn't write these words/);
     expect(await all.list()).toEqual([]);
     // The same time, written a little shorter.
     all.world.think = at("9:00");
