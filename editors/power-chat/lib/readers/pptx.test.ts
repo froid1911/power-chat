@@ -239,6 +239,13 @@ describe("slides", () => {
       accent1: '<a:prstClr val="orange"/>',
       accent2: '<a:scrgbClr r="100000" g="0" b="0"/>',
       accent3: '<a:hslClr hue="14400000" sat="100000" lum="50000"/>',
+      lt2: '<a:sysClr val="btnFace"/>',
+      accent4: '<a:sysClr val="infoBk"/>',
+      accent5: '<a:prstClr val="darkBlue"/>',
+      accent6: '<a:prstClr val="dkBlue"/>',
+      hlink: '<a:prstClr val="medAquamarine"/>',
+      folHlink: '<a:prstClr val="mediumSlateBlue"/>',
+      bg3: '<a:prstClr val="ltSlateGrey"/>',
     };
     const names = Object.keys(written);
     const shapes = await shapesOf(
@@ -263,6 +270,8 @@ describe("slides", () => {
       shapes.map(({ fill }) => fill?.is === "colour" && fill.colour),
     ).toEqual([
       ...["#000000", "#ffffff", "#112233", "#ffa500", "#ff0000", "#0000ff"],
+      ...["#f0f0f0", "#ffffe1", "#00008b", "#00008b", "#66cdaa", "#7b68ee"],
+      "#778899",
     ]);
   });
 
