@@ -376,8 +376,18 @@ describe("calls on this page", () => {
     calls.follow(place());
     await Promise.resolve();
     await Promise.resolve();
-    await calls.join(place(), { id: "c", title: "Ann" });
-    expect(voice.voice.join.mock.calls[0][0].leavePath).toBe("/leave");
+    let answer = (_: { leavePath: string }) => {};
+    api.features.mockReturnValueOnce(new Promise((done) => (answer = done)));
+    // The call is there at once, and rings, however long the answer takes.
+    const called = calls.call(place(), { id: "c", title: "Ann" }, false);
+    await Promise.resolve();
+    expect(voice.voice.get().phase).not.toBe("idle");
+    await called;
+    expect(api.ring).toHaveBeenCalledTimes(1);
+    answer({ leavePath: "/leave" });
+    await vi.waitFor(() =>
+      expect(voice.voice.get().target?.leavePath).toBe("/leave"),
+    );
   });
 
   it("end where they can't ring", async () => {

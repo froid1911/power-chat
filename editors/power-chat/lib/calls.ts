@@ -19,7 +19,7 @@ import type { Pictures } from "./pictures.js";
 import { pushDevice } from "./push-browser.js";
 import { type TalkSource, talkStore } from "./talks.js";
 import { playUntil, ring } from "./use-sound.js";
-import { type VoiceState, voice } from "./voice.js";
+import { type CallTarget, type VoiceState, voice } from "./voice.js";
 
 type CallApi = TalkSource &
   Pick<
@@ -120,19 +120,14 @@ export function createCalls(deps: Deps) {
   const calling = during(deps.tone);
 
   /** Where a closing window says so. Asked before it is needed. */
-  const leavePaths = new Map<string, Promise<string | null>>();
-  const askLeavePath = ({ api }: CallPlace) => {
-    const asked: Promise<string | null> = api.features().then(
-      ({ leavePath }) => leavePath,
-      () => {
-        // No answer isn't "none": the next call asks again.
-        if (leavePaths.get(api.graphqlBase) === asked)
-          leavePaths.delete(api.graphqlBase);
-        return null;
-      },
-    );
-    leavePaths.set(api.graphqlBase, asked);
-    return asked;
+  const leavePaths = new Map<string, string | null>();
+  const askLeavePath = async ({ api }: CallPlace) => {
+    try {
+      leavePaths.set(api.graphqlBase, (await api.features()).leavePath);
+    } catch {
+      // No answer isn't "none": the next call asks again.
+    }
+    return leavePaths.get(api.graphqlBase) ?? null;
   };
 
   const callIn = (place: CallPlace, id: string) =>
@@ -214,12 +209,7 @@ export function createCalls(deps: Deps) {
   const enter = async (place: CallPlace, to: CallTo, known: boolean) => {
     const { api, me, driveId } = place;
     const before = mine?.before ?? audio.get();
-    const leavePath = await (leavePaths.get(api.graphqlBase) ??
-      askLeavePath(place));
-    // Set once the voice call names this room: while it still names the one
-    // before, this call would look like one that was left.
-    mine = null;
-    const joined = voice.join({
+    const target: CallTarget = {
       api,
       me,
       serverId: to.id,
@@ -227,8 +217,16 @@ export function createCalls(deps: Deps) {
       driveId,
       channelId: callChannelOf(to.id),
       channelName: "Call",
-      leavePath,
-    });
+      leavePath: leavePaths.get(api.graphqlBase) ?? null,
+    };
+    // The call doesn't wait for it: it is only needed as the window closes.
+    if (!leavePaths.has(api.graphqlBase)) {
+      void askLeavePath(place).then((path) => (target.leavePath = path));
+    }
+    // Set once the voice call names this room: while it still names the one
+    // before, this call would look like one that was left.
+    mine = null;
+    const joined = voice.join(target);
     mine = { id: to.id, place, known, before };
     // Not before: they may have been in another room, silent.
     audio.set({ muted: false, deafened: false });
