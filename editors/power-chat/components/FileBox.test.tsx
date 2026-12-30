@@ -93,6 +93,27 @@ describe("a file in a message", () => {
     expect(back?.aria).toBeUndefined();
   });
 
+  it("says the same words again for their full time", async () => {
+    const drawn = await box(4, 102);
+    vi.useFakeTimers();
+    try {
+      const copy = async () => {
+        control(drawn, "Copy the text")!.onSelect();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      await copy();
+      expect(controlsOf(drawn).said).toBe("Copying didn't work");
+      await vi.advanceTimersByTimeAsync(2000);
+      await copy();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(controlsOf(drawn).said).toBe("Copying didn't work");
+      await vi.advanceTimersByTimeAsync(600);
+      expect(controlsOf(drawn).said).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says that there are more columns than it shows", async () => {
     const wide = (await box(30, 90)).now();
     expect(says(wide)?.props.tabIndex).toBeUndefined();

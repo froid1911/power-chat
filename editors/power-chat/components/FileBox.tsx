@@ -178,9 +178,13 @@ export function FileBox({
   const run = useRun(shownPage?.wants);
   const name = guardName(file, source);
   useEffect(() => (start ? guard.drawing(name) : undefined), [start, name]);
-  const [said, say] = useState<string | null>(null);
+  // A new object each time: the same words again get their full time.
+  const [said, setSaid] = useState<{ text: string | null }>({ text: null });
+  const say = (text: string | null) => setSaid({ text });
   useEffect(() => {
-    const timer = said ? setTimeout(() => say(null), 2500) : undefined;
+    const timer = said.text
+      ? setTimeout(() => setSaid({ text: null }), 2500)
+      : undefined;
     return () => clearTimeout(timer);
   }, [said]);
 
@@ -428,7 +432,7 @@ export function FileBox({
         <FileControls
           name={file.fileName}
           size={formatBytes(file.sizeBytes)}
-          said={note ?? said}
+          said={note ?? said.text}
           folded={folds && !open}
           controls={controls()}
         />

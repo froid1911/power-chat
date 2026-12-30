@@ -61,6 +61,9 @@ async function open() {
       drawn.find(({ props }) => props.label === label)?.props as
         | { on?: boolean; lit?: boolean; onClick: () => void }
         | undefined,
+    note: () =>
+      drawn.find(({ type, props }) => type === "div" && props.role === "status")
+        ?.props.children as { props: { children: string } } | null,
   };
 }
 
@@ -71,4 +74,20 @@ it("says in one way only which view a click leads to", async () => {
   const back = tool("Show it as it is meant");
   expect(back).toMatchObject({ lit: true });
   expect(back?.on).toBeUndefined();
+});
+
+it("says the same words again for their full time", async () => {
+  const { tool, note } = await open();
+  const copy = async () => {
+    tool("Copy the text")!.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+  };
+  await copy();
+  expect(note()?.props.children).toBe("Copying didn't work");
+  await vi.advanceTimersByTimeAsync(1800);
+  await copy();
+  await vi.advanceTimersByTimeAsync(1800);
+  expect(note()?.props.children).toBe("Copying didn't work");
+  await vi.advanceTimersByTimeAsync(500);
+  expect(note()).toBeNull();
 });

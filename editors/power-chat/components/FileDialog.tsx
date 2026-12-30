@@ -697,10 +697,13 @@ function stayIn(dialog: HTMLElement, e: KeyboardEvent): void {
 
 /** A word on how something went, for a moment. */
 function useNote() {
-  const [note, say] = useState<string | null>(null);
+  // A new object each time: the same words again get their full time.
+  const [note, setNote] = useState<{ text: string | null }>({ text: null });
   useEffect(() => {
-    const timer = note ? setTimeout(() => say(null), 2200) : undefined;
+    const timer = note.text
+      ? setTimeout(() => setNote({ text: null }), 2200)
+      : undefined;
     return () => clearTimeout(timer);
   }, [note]);
-  return [note, say] as const;
+  return [note.text, (text: string) => setNote({ text })] as const;
 }
