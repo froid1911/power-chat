@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useRoomForKeyboard } from "../lib/keyboard.js";
 import { useNarrow } from "../lib/narrow.js";
 import { usePageColor } from "../lib/page-color.js";
-import { usePageMark } from "../lib/page-mark.js";
+import { useBehindBody, usePageMark } from "../lib/page-mark.js";
 
 const FONTS_URL =
   "https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap";
@@ -30,6 +30,7 @@ export function Shell({ children }: { children: ReactNode }) {
   usePageColor(narrow);
   useRoomForKeyboard(narrow);
   usePageMark("data-power-chat");
+  useBehindBody();
   return (
     // Clipped, not only hidden: what is hidden still scrolls when the focus goes
     // to something outside, and nobody could scroll it back.

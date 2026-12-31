@@ -109,7 +109,7 @@
     [data-power-chat-full] [data-connect-sidebar][data-phone="top"] ~ * {
       margin-bottom: calc(-1 * env(safe-area-inset-bottom));
     }
-    :is([data-power-chat-full], [data-power-chat-nav])
+    :is([data-power-chat-full], [data-power-chat-nav-alone])
       [data-connect-sidebar][data-phone="top"]
       ~ * {
       padding-top: env(safe-area-inset-top);
@@ -124,7 +124,13 @@
       padding-top: 0 !important;
       border-width: 1px 0 0 !important;
     }
-    [data-power-chat-nav] [data-connect-sidebar][data-phone] {
+    /* How the bar is arranged doesn't go by data-power-chat-nav, which comes and
+       goes with the menu. Rules for any element under that would have the browser
+       go over the styles of the whole page first, and hold up the slide. So a
+       chat that has the whole screen says data-power-chat-full, which stays, and
+       any other page data-power-chat-nav-alone. */
+    :is([data-power-chat-full], [data-power-chat-nav-alone])
+      [data-connect-sidebar][data-phone] {
       /* The name of the open app, what the dock folds up to. */
       > :has(> button[aria-expanded]):not(:last-child),
       > button {
@@ -150,7 +156,7 @@
         width: max-content;
       }
     }
-    [data-power-chat-nav]
+    :is([data-power-chat-full], [data-power-chat-nav-alone])
       [data-connect-sidebar][data-phone="top"]
       > *
       > nav
