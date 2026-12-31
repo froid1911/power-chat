@@ -160,8 +160,17 @@
     }
   }
 
-  .pc-root *::selection {
+  /* Said once, at the top: Chrome hands this colour down. Said of every element,
+     it was worked out for each of them whenever the browser went over the
+     styles, a quarter of that work. Other browsers don't hand it down yet;
+     ::scroll-marker is what tells them apart. */
+  .pc-root::selection {
     background: rgba(255, 181, 71, 0.35);
+  }
+  @supports not selector(::scroll-marker) {
+    .pc-root *::selection {
+      background: rgba(255, 181, 71, 0.35);
+    }
   }
 
   .pc-root :focus-visible {
@@ -470,7 +479,9 @@
     border-left: 3px solid rgb(255 255 255 / 0.2);
     color: var(--pc-text-2);
   }
-  .pc-md blockquote > * + * {
+  /* Not `* + *`: that goes by the neighbour of any element, so with everything
+     put into the page the browser goes over all that stands beside it. */
+  .pc-md blockquote > :where(:not(:first-child)) {
     margin-top: 6px;
   }
   .pc-md hr {
