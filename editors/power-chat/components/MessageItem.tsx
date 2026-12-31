@@ -528,7 +528,7 @@ export const MessageItem = memo(function MessageItem({
           </p>
         )}
         {message.held && !message.waiting && (
-          <p className="text-[12px] text-[var(--pc-text-3)]">
+          <p className="text-[12px] text-[var(--pc-text-2)]">
             That was a lot at once. Your messages will be sent in a moment.
           </p>
         )}

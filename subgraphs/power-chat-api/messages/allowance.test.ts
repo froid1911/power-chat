@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cache } from "../core/cache.js";
 import { setUp } from "../outgoing-stand-in.js";
 import { Allowance } from "./allowance.js";
 
@@ -38,7 +37,6 @@ describe("how much one person writes in a while", () => {
 describe("in the chat", () => {
   let now = Date.parse("2026-12-31T10:00:00.000Z");
   beforeEach(() => {
-    cache().allowances = undefined;
     vi.spyOn(Date, "now").mockImplementation(() => now);
     vi.spyOn(console, "warn").mockReturnValue();
   });

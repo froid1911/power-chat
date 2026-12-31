@@ -143,6 +143,8 @@ export async function setUp({
   /** Through which services write into channels. Without it, none does. */
   hooks?: IWebhookScope;
 } = {}) {
+  // A server of its own, on which nobody has written anything yet.
+  cache().allowances = undefined;
   const to = await service();
   vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", to.host);
   const general = `general-${++worlds}`;
