@@ -48,7 +48,8 @@ import { prompts } from "../lib/prompts.js";
 import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
-import { usePageMark } from "../lib/page-mark.js";
+import { useLeaving } from "../lib/leaving.js";
+import { useBarHeight, usePageMark } from "../lib/page-mark.js";
 import { useNoStrayFiles } from "../lib/file-drag.js";
 import { SidebarClosed, useSidebar } from "../lib/sidebar.js";
 import { useSwipe } from "../lib/swipe.js";
@@ -777,6 +778,9 @@ export function ServerScreen({
   const membersInSight =
     membersShown && !scaleOpen && !searchQuery && taskId === null;
   const drawerOpen = narrow && (navOpen || right !== null);
+  // Both leave with the drawer, not before it.
+  const nav = useLeaving(narrow && navOpen);
+  const scrim = useLeaving(drawerOpen);
   const openNav = () => (narrow ? setNavOpen(true) : toggleSidebar());
   // A swipe pulls in the panel of the side it comes from, or pushes the open
   // one back out.
@@ -805,13 +809,13 @@ export function ServerScreen({
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerOpen, closeDrawers]);
 
-  // On a phone the chat then has the whole screen (see style.css). Without a
-  // channel there is no ☰ to bring Connect's bar of apps back, so it stays.
-  usePageMark(
-    "data-power-chat-full",
-    !refused && !navOpen && !!(talk || channel),
-  );
-  usePageMark("data-power-chat-nav", !refused && narrow && navOpen);
+  // On a phone the chat then has the whole screen (see style.css), and
+  // Connect's bar of apps comes and goes with the channel list. Without a
+  // channel there is no ☰ to bring the bar back, so it stays.
+  usePageMark("data-power-chat-full", !refused && !!(talk || channel));
+  usePageMark("data-power-chat-nav", !refused && nav !== null);
+  usePageMark("data-power-chat-nav-leaving", !refused && nav === "leaving");
+  useBarHeight(!refused && nav !== null);
   // Where one gets to the profile, which has Reload, pulling down does nothing.
   usePageMark(
     "data-power-chat-reload",
@@ -828,7 +832,7 @@ export function ServerScreen({
     <div className="contents" {...swipe}>
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
-        className={`${isListAway ? "md:hidden!" : "md:contents!"} max-md:absolute! max-md:inset-y-0! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
+        className={`${isListAway ? "md:hidden!" : "md:contents!"} max-md:absolute! max-md:top-0! max-md:bottom-[var(--pc-bar,0px)]! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
           navOpen ? "max-md:translate-x-0!" : "max-md:-translate-x-full!"
         }`}
         inert={narrow && !navOpen ? true : undefined}
@@ -1016,11 +1020,12 @@ export function ServerScreen({
           {right}
         </div>
       )}
-      {drawerOpen && (
+      {scrim && (
         <button
           type="button"
           aria-label="Close panel"
-          className="absolute inset-0 z-30 bg-black/55 md:hidden!"
+          className={`pc-scrim absolute inset-0 z-30 bg-black/55 md:hidden! ${scrim === "leaving" ? "pc-leaving" : ""}`}
+          inert={scrim === "leaving"}
           onClick={closeDrawers}
         />
       )}
