@@ -25,6 +25,7 @@
         "@powerhousedao/pieces-framework": "6.3.13",
         "@powerhousedao/reactor": "6.3.13",
         "@powerhousedao/reactor-api": "6.3.13",
+        "@powerhousedao/reactor-attachments": "6.3.13",
         "@powerhousedao/reactor-browser": "6.3.13",
         "@powerhousedao/shared": "6.3.13",
         "@powerhousedao/switchboard": "6.3.13",

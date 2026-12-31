@@ -9,6 +9,7 @@ import { generateId } from "document-model";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Attachment, ChatFeatures } from "./api.js";
 import { loadAgain } from "./load-part.js";
+import { ownClient } from "./own-client.js";
 import { useUnsaved } from "./unsaved.js";
 import {
   blockedAs,
@@ -178,6 +179,8 @@ export function useUploads(
   serverId: string,
   features: ChatFeatures | null,
   onError: (message: string) => void,
+  /** The chat's Switchboard. */
+  origin: string,
 ) {
   const client = useAttachments();
   const [items, setItems] = useState<PendingUpload[]>([]);
@@ -227,17 +230,27 @@ export function useUploads(
         const prepared = await client.preprocess(file, {
           documentId: serverId,
         });
-        await client.upload(
-          { preprocessed: prepared, signal: controller.signal },
-          {
-            onProgress: (p) => {
-              if (!controller.signal.aborted)
-                update(key, {
-                  progress: p.total ? Math.min(1, p.loaded / p.total) : 0,
-                });
+        const send = (through: Pick<typeof client, "upload">) =>
+          through.upload(
+            { preprocessed: prepared, signal: controller.signal },
+            {
+              onProgress: (p) => {
+                if (!controller.signal.aborted)
+                  update(key, {
+                    progress: p.total ? Math.min(1, p.loaded / p.total) : 0,
+                  });
+              },
             },
-          },
-        );
+          );
+        try {
+          await send(client);
+        } catch (error) {
+          // Refused as signed out: Connect's pass was over, ours lasts longer.
+          // Its client says so only in words ("Reservation create failed: 401").
+          const signedOut = /failed: 401\b/.test((error as Error).message);
+          if (!signedOut || controller.signal.aborted) throw error;
+          await send(await ownClient(origin));
+        }
         if (controller.signal.aborted) return;
         if (image && previewUrl && seedFileUrl(prepared.ref, previewUrl))
           kept.current.add(previewUrl);
@@ -265,7 +278,7 @@ export function useUploads(
         });
       }
     },
-    [client, serverId, show, update],
+    [client, serverId, show, update, origin],
   );
 
   /** Makes a file ready and uploads it; what was being done for it stops. */
