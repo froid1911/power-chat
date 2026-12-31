@@ -45,7 +45,9 @@ export function returnAddress(href: string): string {
 /** The server says where to sign in. Only OpenRouter is a place to go. */
 export function checkedAddress(address: string): string {
   if (new URL(address).origin !== OPENROUTER)
-    throw new Error("The server named a sign-in page that isn't OpenRouter's.");
+    throw new Error(
+      "The sign-in page we got isn't OpenRouter's, so we didn't open it.",
+    );
   return address;
 }
 

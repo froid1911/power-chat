@@ -69,6 +69,7 @@ import { wantsSound } from "../lib/sound.js";
 import { chimer, playRoomSound } from "../lib/use-sound.js";
 import { hushShown, newsOf, useNews } from "../lib/use-news.js";
 import type { News } from "../lib/news.js";
+import { plainError } from "../lib/plain-error.js";
 import { usePushHere, usePushRenewal } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
 import { WaitingElsewhere, waitingElsewhere } from "../lib/waiting.js";
@@ -738,7 +739,7 @@ export function ServerScreen({
       await talkStore.refresh(api);
       openTalk(id);
     } catch (e) {
-      toast((e as Error).message);
+      toast(plainError(e, "open this conversation"));
     }
   };
 

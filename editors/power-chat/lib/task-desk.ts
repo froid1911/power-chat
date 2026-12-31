@@ -6,6 +6,7 @@
 import { createContext, useCallback, useMemo, useState } from "react";
 import type { BotTask } from "./api.js";
 import { useChat } from "./chat.js";
+import { plainError } from "./plain-error.js";
 import { useBotFaces } from "./profiles.js";
 
 export type Rights = {
@@ -81,7 +82,7 @@ export function useTaskDesk({
         // The live stream may be down.
         await rooms.load(task.id);
       } catch (e) {
-        notify((e as Error).message);
+        notify(plainError(e, "stop this task"));
       }
     },
     [api, rooms, notify],
@@ -98,7 +99,7 @@ export function useTaskDesk({
         await rooms.load(task.id);
         return counted;
       } catch (e) {
-        notify((e as Error).message);
+        notify(plainError(e, "send your answer"));
         return false;
       } finally {
         setAnswering((now) => (now?.askId === askId ? null : now));
@@ -114,7 +115,7 @@ export function useTaskDesk({
         await rooms.load(task.id);
         return taken;
       } catch (e) {
-        notify((e as Error).message);
+        notify(plainError(e, "add this to the task"));
         return false;
       }
     },

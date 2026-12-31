@@ -93,7 +93,7 @@ function saidBy(note: ClosedNote, own: boolean): string {
     case "refused":
       return note.said ?? "That didn't work.";
     case "unable":
-      return "This Switchboard can't close previews yet.";
+      return "Closing previews isn't available here yet.";
     default:
       return "That didn't work.";
   }

@@ -71,7 +71,7 @@ it("says on a phone how a call stands that was made small", () => {
 });
 
 it("says there why a call failed, and tries again", () => {
-  const problem = "The connection to the voice server was lost.";
+  const problem = "The connection to the call was lost.";
   const { page, button, onAgain } = bar({ phase: "failed", problem });
   expect(textOf(button())).toBe("Not connected. Try again");
   expect(page.elements().some(isClock)).toBe(false);

@@ -15,6 +15,7 @@ import {
 import type { Talk } from "../lib/api.js";
 import { otherIn } from "../lib/talks.js";
 import { listensIn } from "../lib/bot-directory.js";
+import { plainError } from "../lib/plain-error.js";
 import { webhookIdOf } from "../lib/webhooks.js";
 import { ProfileCard, type ShownProfile } from "./ProfileCard.js";
 
@@ -82,7 +83,7 @@ export function PersonCard({
             : api.services.quiet(serverId, webhookIdOf(id), channel.id, quiet)
         )
           .then(() => bots.look(serverId))
-          .catch((e: Error) => toast(e.message)),
+          .catch((e: Error) => toast(plainError(e, "change this bot"))),
     };
   })();
   /** Where the box is, it would get what one writes there now. */
@@ -116,7 +117,9 @@ export function PersonCard({
         openDirect &&
         (() => {
           onClose();
-          void openDirect().catch((e: Error) => toast(e.message));
+          void openDirect().catch((e: Error) =>
+            toast(plainError(e, "open this conversation")),
+          );
         })
       }
       onAsk={
@@ -147,7 +150,7 @@ export function PersonCard({
               onClose();
               void openDirect()
                 .then((id) => calls.call(callPlace, { id, title: name }, video))
-                .catch((e: Error) => toast(e.message));
+                .catch((e: Error) => toast(plainError(e, "start this call")));
             }
           : null
       }

@@ -5,6 +5,7 @@ import {
 import type { ActionOf, DocumentOf, EditorProps } from "document-model";
 import { useState } from "react";
 import { ChatServer as documentModel } from "../../document-models/chat-server/index.js";
+import { plainError } from "../power-chat/lib/plain-error.js";
 
 export default function Editor({
   document,
@@ -26,7 +27,8 @@ export default function Editor({
     }
     dispatch(
       documentModel.actions.setName(name),
-      (errors) => setRejection(errors[0]?.message),
+      (errors) =>
+        setRejection(errors[0] && plainError(errors[0], "change the name")),
       (_document, { rejected }) => {
         if (rejected.length > 0) return;
         setTyped((now) => (now === typed ? undefined : now));

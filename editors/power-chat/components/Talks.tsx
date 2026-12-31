@@ -16,6 +16,7 @@ import type { Me } from "../lib/identity.js";
 import { useNarrow } from "../lib/narrow.js";
 import { peopleAmong } from "../lib/bots.js";
 import { isBot } from "../lib/bots.js";
+import { plainError } from "../lib/plain-error.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { muteLabel } from "../lib/push.js";
@@ -205,14 +206,14 @@ export function TalkList({
 // ── starting one ──────────────────────────────────────────────────────────
 
 const NOT_PRIVATE =
-  "This Switchboard doesn't check who people are, so nothing here is private.";
+  "Your workspace doesn't check who people are, so nothing here is private.";
 
 /** Said once: the only people who could read along, besides those in it. */
 function PrivacyNote({ checksIdentity }: { checksIdentity: boolean }) {
   return (
     <p className="mb-4 rounded-lg bg-[var(--pc-side)] px-3 py-2 text-[13px] leading-5 text-[var(--pc-text-2)]">
       {checksIdentity
-        ? "Only the people in a conversation can read it, not the admins of this chat. It isn't end-to-end encrypted: whoever runs the Switchboard could read it."
+        ? "Only the people in a conversation can read it, not the admins of this chat. It isn't end-to-end encrypted: whoever runs your workspace could read it."
         : NOT_PRIVATE}
     </p>
   );
@@ -261,7 +262,7 @@ export function StartTalkDialog({
       await onStart([...selected], name.trim() || null);
       localStorage.setItem(SEEN_NOTE, "1");
     } catch (err) {
-      setError((err as Error).message);
+      setError(plainError(err, "start this conversation"));
       setBusy(false);
     }
   };
@@ -448,7 +449,9 @@ function OpenTalk({
     (c) => c.conversationId === talk.id,
   );
   const start = (work: Promise<void>) =>
-    void work.catch((error: Error) => notify(error.message));
+    void work.catch((error: Error) =>
+      notify(plainError(error, "start this call")),
+    );
   useCallReady(callPlace ? "conversation" : null);
   // A call rings for no bot.
   const canRing = talk.participants.some(
@@ -631,7 +634,7 @@ function TalkDialog({
       await talkStore.refresh(api);
       done?.();
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e, "change this conversation"));
     } finally {
       setBusy(false);
     }

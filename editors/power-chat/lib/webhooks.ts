@@ -156,7 +156,7 @@ export function testText(
 ): string {
   return delivery.result === "TAKEN"
     ? `It works: the test is in ${channelName}.`
-    : `${resultText(delivery.result)}. ${delivery.reason ?? "The server gave no reason."}`;
+    : `${resultText(delivery.result)}. ${delivery.reason ?? "We don't know why."}`;
 }
 
 // ── channels ──────────────────────────────────────────────────────────────

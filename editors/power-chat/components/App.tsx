@@ -18,6 +18,7 @@ import {
   profileIn,
   useMe,
 } from "../lib/identity.js";
+import { plainError } from "../lib/plain-error.js";
 import { useOwnProfile, useRenownEditUrl } from "../lib/profiles.js";
 
 import { ProfileDialog } from "./parts.js";
@@ -133,8 +134,8 @@ export function PowerChatApp() {
         if (!id) {
           const why =
             (e as { code?: string }).code === "FORBIDDEN"
-              ? "you can't change this drive, so you can't start its chat. Ask someone who can edit it to open it first"
-              : e.message;
+              ? "You can't change this drive, so you can't start its chat. Ask someone who can edit it to open it first."
+              : plainError(e, "open this chat");
           setFailed((all) => ({ ...all, [driveId]: why }));
         } else ensured.current.add(driveId);
       })
@@ -210,7 +211,7 @@ export function PowerChatApp() {
           {trouble ? (
             <>
               <p className="max-w-md text-[15px] text-[var(--pc-text-2)]">
-                Chat couldn't be set up for {driveName}: {trouble}
+                {trouble}
               </p>
               <PrimaryButton
                 onClick={() => {

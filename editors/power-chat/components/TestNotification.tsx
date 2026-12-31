@@ -1,6 +1,7 @@
 /** Sends this device a notification, and says whether it arrived. */
 import { useState } from "react";
 import type { ChatApi } from "../lib/api.js";
+import { plainError } from "../lib/plain-error.js";
 import { testPushHere } from "../lib/push-browser.js";
 import { explain } from "../lib/push-test.js";
 import { GhostButton } from "./ui.js";
@@ -25,7 +26,7 @@ export function TestNotification({
     )
       .then(
         ({ outcome, service }) => explain(outcome, service),
-        (error: Error) => error.message,
+        (error: Error) => plainError(error, "send a test notification"),
       )
       .then(setSaid)
       .finally(() => setSending(false));

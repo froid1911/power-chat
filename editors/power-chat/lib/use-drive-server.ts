@@ -9,6 +9,7 @@ import {
 import { ChatServer } from "document-models/chat-server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatApi } from "./api.js";
+import { plainError } from "./plain-error.js";
 import { pollWhileSeen } from "./poll.js";
 import {
   nodeIn,
@@ -20,7 +21,7 @@ import { type ServerDoc, type ServerState } from "./server.js";
 import { CHAT_SERVER } from "./unread.js";
 
 const CLOSED =
-  "it isn't open to you. Ask someone who can edit this drive to let you in";
+  "This chat isn't open to you. Ask someone who can edit this drive to let you in.";
 const PENDING = "pending";
 const AGAIN_MS = 15_000;
 const WAKES = [
@@ -117,7 +118,10 @@ export function useDriveServer(api: ChatApi) {
         return true;
       } catch (error) {
         if (shown.current === serverId)
-          setFailed({ id: serverId, why: (error as Error).message });
+          setFailed({
+            id: serverId,
+            why: plainError(error, "open this chat"),
+          });
         return false;
       }
     },

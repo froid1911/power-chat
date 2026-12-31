@@ -45,6 +45,7 @@ import { filmAddress, forgetFilm, loadedUntil } from "../lib/films.js";
 import { loadAgain } from "../lib/load-part.js";
 import { onPhone } from "../lib/on-phone.js";
 import { toTake } from "../lib/page-theme.js";
+import { plainError } from "../lib/plain-error.js";
 import {
   type InlineVideo,
   playing,
@@ -186,12 +187,8 @@ export function useFile(
     )
       .then((url) => !controller.signal.aborted && setState({ of, url }))
       .catch((e: Error) => {
-        // Without a connection, a browser has only its own words for it.
-        const error =
-          e instanceof ChatApiError || e instanceof Hopeless
-            ? e.message
-            : "The file couldn't be loaded.";
-        if (!controller.signal.aborted) setState({ of, error });
+        if (controller.signal.aborted) return;
+        setState({ of, error: plainError(e, "load this file") });
       });
     return () => {
       controller.abort();
@@ -300,7 +297,7 @@ export function useDownload(
         const bytes = given ?? (await bytesOf(message, file));
         saveBlob(await toTake(bytes, file.fileName), file.fileName);
       } catch (e) {
-        const { message: error } = e as Error;
+        const error = plainError(e, "download this file");
         setFailed({ of, fileName: file.fileName, error });
       } finally {
         setLoading((all) => all.filter((each) => each !== of));
@@ -940,7 +937,7 @@ export function RiskyDownload({
         {message.authorName} and expected this file.
         {features &&
           !features.virusScan &&
-          " Files on this server aren't checked for viruses."}
+          " Files here aren't checked for viruses."}
       </p>
       <div className="mt-5 flex justify-end gap-2">
         <GhostButton onClick={onClose}>Cancel</GhostButton>

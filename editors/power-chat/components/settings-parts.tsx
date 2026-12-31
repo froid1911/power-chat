@@ -23,8 +23,11 @@ export type PageProps = {
   api: ChatApi;
   serverId: string;
   driveId: string | null;
-  /** Applies changes; false when they were refused, and the reason shows. */
-  run: (work: () => Promise<void>) => Promise<boolean>;
+  /**
+   * Applies changes; false when they were refused, and the reason shows. With
+   * `what` it says what couldn't be done, such as "load this page".
+   */
+  run: (work: () => Promise<void>, what?: string) => Promise<boolean>;
   manage: (actions: Action[]) => Promise<void>;
   busy: boolean;
   /** Leaves the settings for a message. */

@@ -21,7 +21,7 @@ export function useAiBots({
   serverId: string;
   me: Me;
   /** Does something, and shows why it was refused; false then. */
-  run: (work: () => Promise<void>) => Promise<boolean>;
+  run: (work: () => Promise<void>, what?: string) => Promise<boolean>;
   /** Without them on this Switchboard there are none, and nothing is asked. */
   isOn?: boolean;
 }) {
@@ -38,7 +38,7 @@ export function useAiBots({
   }, [api, serverId, me.id, isOn]);
   // Through `run`, so that the reason shows.
   const loadFirst = useCallback(() => {
-    void run(load).then((ok) => setFailed(!ok));
+    void run(load, "load the bots").then((ok) => setFailed(!ok));
   }, [run, load]);
   useEffect(loadFirst, [loadFirst]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);

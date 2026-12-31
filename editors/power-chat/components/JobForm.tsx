@@ -23,6 +23,7 @@ import {
   zoneHere,
 } from "../lib/bot-jobs.js";
 import { useClock24h } from "../lib/clock.js";
+import { plainError } from "../lib/plain-error.js";
 import type { Channel } from "../lib/server.js";
 import { useHeld } from "./settings-parts.js";
 import { Field, GhostButton, inputClass, PrimaryButton } from "./ui.js";
@@ -52,7 +53,7 @@ export function firstTime(
     if (next !== null) return { next: new Date(next).toISOString() };
     return { problem: "That time is over already. Choose a later one." };
   } catch (error) {
-    return { problem: (error as Error).message };
+    return { problem: plainError(error, "read this time") };
   }
 }
 

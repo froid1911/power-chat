@@ -39,7 +39,7 @@ export function banLines(name: string, effect: BanEffect | null): string[] {
   if (!effect) {
     return [
       `${name} can't read or write in this chat any more. Their messages stay.`,
-      "This Switchboard has an older Power Chat: their direct messages and their access to the drive stay.",
+      "Your workspace has an older Power Chat: their direct messages and their access to the drive stay.",
     ];
   }
   const lines = [
@@ -51,7 +51,7 @@ export function banLines(name: string, effect: BanEffect | null): string[] {
           effect.otherChats === 1
             ? "They stay in another chat"
             : `They stay in ${effect.otherChats} other chats`
-        } on this Switchboard.`
+        } in your workspace.`
       : "No channels, no direct messages, no groups and no calls with anyone here, no notifications. A call they are in with them ends.",
   ];
   const stored = storedLine(effect);
@@ -71,13 +71,13 @@ export function banLines(name: string, effect: BanEffect | null): string[] {
 
 function storedLine({ drive, level, driveOpen, ...effect }: BanEffect) {
   if (drive === "STAYS_SWITCHBOARD") {
-    return `They run this Switchboard: Power Chat refuses them all the same, but they can still read ${NO_DOCUMENTS} by other ways. Only whoever sets up the Switchboard can change that.`;
+    return `They run your workspace: Power Chat refuses them all the same, but they can still read ${NO_DOCUMENTS} by other ways. Only whoever sets up your workspace can change that.`;
   }
   if (drive === "STAYS_OWNER") {
     return `They own this chat's drive, which a ban can't change: Power Chat refuses them all the same, but they can still read ${NO_DOCUMENTS} by other ways.`;
   }
   if (drive === "NO_LISTS" && !effect.checksIdentity) {
-    return "This Switchboard doesn't check who people are: they can come back under another name.";
+    return "Your workspace doesn't check who people are: they can come back under another name.";
   }
   if (driveOpen) {
     return `Anyone can open this chat's drive, so they can too, and read ${NO_DOCUMENTS} by other ways.`;
@@ -107,7 +107,7 @@ export function banNotes(ban: ListedBan): BanNote[] {
   }
   if (ban.otherWay) {
     notes.push({
-      text: "Can still open this chat's document, past Power Chat, though its drive is closed to them: it was shared with them, or linked to another drive. Whoever runs this Switchboard can undo that.",
+      text: "Can still open what is stored of this chat, past Power Chat, though its drive is closed to them: it was shared with them, or linked to another drive. Whoever runs your workspace can undo that.",
       open: false,
       warns: true,
     });
@@ -117,7 +117,7 @@ export function banNotes(ban: ListedBan): BanNote[] {
       text:
         ban.driveStays === "STAYS_OWNER"
           ? "Owns the chat's drive, so can still read what is stored in it."
-          : "Runs this Switchboard, so can still read what is stored on it.",
+          : "Runs your workspace, so can still read what is stored in it.",
       open: false,
     });
   }

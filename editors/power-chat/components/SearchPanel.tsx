@@ -11,6 +11,7 @@ import {
   searchWords,
   wordsOf,
 } from "../lib/found.js";
+import { plainError } from "../lib/plain-error.js";
 import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { ChannelIcon } from "./ChannelIcon.js";
@@ -61,7 +62,9 @@ export function SearchPanel({
     api
       .search(serverId, query)
       .then((r) => alive && setResult(r))
-      .catch((e: Error) => alive && setError(e.message));
+      .catch(
+        (e: Error) => alive && setError(plainError(e, "search the messages")),
+      );
     return () => {
       alive = false;
     };

@@ -48,7 +48,7 @@ export function ReadingAlong({
       </Note>
       {!provesPeople ? (
         <Notice>
-          This server doesn't check who is writing, so no bot can read along
+          Your workspace doesn't check who is writing, so no bot can read along
           here.
         </Notice>
       ) : (

@@ -18,6 +18,7 @@ import {
   type Size,
   sizeOf,
 } from "../lib/pdf.js";
+import { plainError } from "../lib/plain-error.js";
 import { useNear, useRoom } from "../lib/use-room.js";
 import { FileLink } from "./FileMarkdown.js";
 import { PageNumber } from "./PageNumber.js";
@@ -83,7 +84,7 @@ export function PdfView({
           setSizes([...all]);
       }
     })().catch((e: Error) => {
-      if (!gone) onFail(e.message);
+      if (!gone) onFail(plainError(e, "show this file"));
     });
     return () => {
       gone = true;

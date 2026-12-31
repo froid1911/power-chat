@@ -7,6 +7,7 @@ import type { BotJob } from "../lib/api.js";
 import { momentWritten, zoneHere } from "../lib/bot-jobs.js";
 import { useChat, useJob } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
+import { plainError } from "../lib/plain-error.js";
 import { FoldPart } from "./BotMessage.js";
 import { ClockIcon } from "./icons.js";
 import { Facts, JobTask, JobWhenLine } from "./JobFacts.js";
@@ -38,7 +39,7 @@ export function JobCard({ id, title }: { id: string; title: string }) {
       book.put(await api.decideBotJob(id, yes, zoneHere()));
     } catch (error) {
       answered.current = false;
-      setProblem((error as Error).message);
+      setProblem(plainError(error, "send your answer"));
       void book.refresh();
     } finally {
       setBusy(null);

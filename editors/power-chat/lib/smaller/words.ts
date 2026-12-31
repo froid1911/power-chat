@@ -42,7 +42,7 @@ export function helpWith(
   if (made && fits && duration && fits < duration)
     parts.push(`About ${partOf(fits, duration)} would fit.`);
   parts.push(
-    `Whoever runs this server can allow more than ${bytesOf(limit)} (POWER_CHAT_MAX_FILE_MB).`,
+    `Whoever looks after your workspace can allow more than ${bytesOf(limit)}.`,
   );
   return parts.join(" ");
 }

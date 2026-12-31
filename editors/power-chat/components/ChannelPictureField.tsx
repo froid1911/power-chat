@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { usePictureDraft } from "../lib/channel-pictures.js";
+import { plainError } from "../lib/plain-error.js";
 import { PICTURE_TYPES, squarePicture } from "../lib/webhook-picture.js";
 import { useFileDrop } from "./DropField.js";
 import { ImageIcon } from "./icons.js";
@@ -23,7 +24,7 @@ export function ChannelPictureField({
     try {
       setDraft(await squarePicture(chosen));
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e, "use this picture"));
     } finally {
       setReading(false);
     }

@@ -313,7 +313,7 @@ function AppChooser({
       }
       const one = await api.botAppChoice(server, by, bot.id, driveId);
       setChoices(one ? [one] : []);
-    }).then((ok) => setFailed(!ok));
+    }, "load the apps").then((ok) => setFailed(!ok));
   }, [run, api, serverId, me.id, bot.id, driveId]);
   useEffect(load, [load]);
   const now = connected.find((app) => app.driveId === driveId);
@@ -332,7 +332,7 @@ function AppChooser({
       </h3>
       {!now && (
         <Note>
-          These are the apps on this Switchboard that {bot.ownerName} can open.
+          These are the apps in your workspace that {bot.ownerName} can open.
           What the bot reads in one goes to {company}.
         </Note>
       )}

@@ -104,7 +104,7 @@ it("promises that others can't read it only where that is so", () => {
     "Only the people in it can read it.",
   );
   const honest =
-    "This Switchboard doesn't check who people are, so nothing here is private.";
+    "Your workspace doesn't check who people are, so nothing here is private.";
   for (const html of [
     open("DIRECT", ["p2"], false),
     open("GROUP", ["p2", "p3"], false),

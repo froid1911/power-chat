@@ -154,7 +154,7 @@ it("shows no drive the chat of another one, nor its error", async () => {
 
   expect(await goTo("B")).toBe("Setting up chat for B…");
   asked.B.fail(new Error("No room."));
-  expect(await look()).toContain("couldn't be set up for B: No room.");
+  expect(await look()).toContain("No room.");
   expect(await goTo("C")).toBe("Setting up chat for C…");
   expect(await goTo("A")).toBe("[chat-a]");
 });
@@ -191,19 +191,19 @@ it("keeps what shows when a drive that was left answers late", async () => {
   await goTo("A", "chat-a");
   await goTo("C", "chat-c");
   reads["chat-c"].fail(new Error("No answer."));
-  expect(await look()).toContain("couldn't be set up for C: No answer.");
+  expect(await look()).toContain("No answer.");
   reads["chat-a"].fail(new Error("Too slow."));
-  expect(await look()).toContain("couldn't be set up for C: No answer.");
+  expect(await look()).toContain("No answer.");
 });
 
 it("keeps why a drive couldn't be set up when another one fails later", async () => {
   await goTo("A");
   await goTo("B");
   asked.B.fail(new Error("No room."));
-  expect(await look()).toContain("couldn't be set up for B: No room.");
+  expect(await look()).toContain("No room.");
   asked.A.fail(new Error("Too slow."));
-  expect(await look()).toContain("couldn't be set up for B: No room.");
-  expect(await goTo("A")).toContain("couldn't be set up for A: Too slow.");
+  expect(await look()).toContain("No room.");
+  expect(await goTo("A")).toContain("Too slow.");
 });
 
 it("says that the chat was asked for again only once it is there", async () => {

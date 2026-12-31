@@ -272,6 +272,18 @@ export function Field({
   );
 }
 
+/** Folded away: what only whoever sets this up or repairs it needs. */
+export function TechnicalDetails({ children }: { children: ReactNode }) {
+  return (
+    <details className="mt-1.5 text-[12.5px] text-[var(--pc-text-2)]">
+      <summary className="cursor-pointer pointer-coarse:py-3">
+        Technical details
+      </summary>
+      <div className="mt-1 [overflow-wrap:anywhere]">{children}</div>
+    </details>
+  );
+}
+
 export const inputClass =
   "w-full rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-3 py-2.5 text-[15px] text-[var(--pc-text)] outline-none placeholder:text-[var(--pc-text-3)] focus:border-[var(--pc-amber)]";
 

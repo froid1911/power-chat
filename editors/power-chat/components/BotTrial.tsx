@@ -16,6 +16,7 @@ import { BotAvatar, type BotPageProps } from "./bot-parts.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { countOf, useLeave } from "./settings-parts.js";
 import { SourceDoor } from "../lib/open-source.js";
+import { plainError } from "../lib/plain-error.js";
 import { GhostButton, inputClass, PrimaryButton } from "./ui.js";
 
 type Turn = { mine: true; text: string } | { mine: false; answer: Answer };
@@ -102,7 +103,7 @@ export function BotTrial({
         // It wasn't answered: the words go back into the box.
         setTurns((all) => all.slice(0, -1));
         setText((now) => now || question);
-        setError(e.message);
+        setError(plainError(e, "get an answer"));
       })
       .finally(() => {
         if (talk.current === nth) setWaiting(false);

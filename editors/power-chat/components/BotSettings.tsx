@@ -28,7 +28,7 @@ const viewOf = (id: string, settingUp: boolean): View =>
   settingUp ? { at: "setup", id, step: 2 } : { at: "one", id, tab: "ai" };
 const UNREAD =
   "Bots that an AI answers for couldn't be loaded, and aren't in the list.";
-const NO_SERVICES = "This Switchboard can't send messages to a service.";
+const NO_SERVICES = "Sending messages to a service isn't available here yet.";
 const fits = (count: number, most: number): string | null =>
   count < most ? null : `There are ${most}, and no more fit in one chat.`;
 

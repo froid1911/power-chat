@@ -1,6 +1,7 @@
 /** The head of a webhook's page: its picture, its name and how it is doing. */
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import type { Webhook } from "../lib/api.js";
+import { plainError } from "../lib/plain-error.js";
 import { PICTURE_TYPES, squarePicture } from "../lib/webhook-picture.js";
 import { ImageIcon } from "./icons.js";
 import { GhostButton } from "./ui.js";
@@ -34,7 +35,7 @@ export function WebhookHead({
     try {
       onPicture?.(await squarePicture(chosen));
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(plainError(e, "use this picture"));
     }
   };
   const label = picture ? "Change picture" : "Add a picture";

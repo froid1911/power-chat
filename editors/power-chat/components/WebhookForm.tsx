@@ -10,6 +10,7 @@ import {
 import type { Webhook, WebhookInput, WebhookSignature } from "../lib/api.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { nameProblem } from "../lib/names.js";
+import { plainError } from "../lib/plain-error.js";
 import type { ServerState } from "../lib/server.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { PICTURE_TYPES, squarePicture } from "../lib/webhook-picture.js";
@@ -339,7 +340,7 @@ export function PictureField({
     try {
       onChange(await squarePicture(chosen));
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(plainError(e, "use this picture"));
     }
   };
   return (

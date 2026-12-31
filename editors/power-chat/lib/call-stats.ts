@@ -46,8 +46,7 @@ export function connection(
     frame
       ? `Sending video${frame.frameWidth ? ` at ${frame.frameWidth} × ${frame.frameHeight}` : ""}.`
       : "No picture going out.",
-    delay !== undefined &&
-      `To the server and back: ${Math.round(delay * 1000)} ms.`,
+    delay !== undefined && `There and back: ${Math.round(delay * 1000)} ms.`,
     lost.length > 0 &&
       `Lost on the way: ${Math.round(Math.max(...lost) * 1000) / 10}%.`,
   ]

@@ -14,6 +14,7 @@ import {
   privacyWarning,
 } from "../lib/forward.js";
 import { plainText } from "../lib/message-text.js";
+import { plainError } from "../lib/plain-error.js";
 import { useBotFaces, useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { otherIn } from "../lib/talks.js";
@@ -159,7 +160,7 @@ export function ForwardDialog({
       await onSend(picked, note, idFor);
       onClose();
     } catch (err) {
-      setError((err as Error).message || "Couldn't forward the message.");
+      setError(plainError(err, "forward this message"));
       setBusy(false);
     }
   };

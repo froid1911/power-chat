@@ -318,7 +318,7 @@ it("offers the tick boxes where it reads nothing, to who may tick them", () => {
 });
 
 const GONE_THERE = "A drive that is gone";
-const DISCONNECT_IT = "Disconnect it: its drive is no longer on this";
+const DISCONNECT_IT = "Disconnect it: its drive isn't in your workspace";
 const IN_A_MOMENT = "Try again in a moment";
 it("tells a drive that is gone from one that only gave no answer", () => {
   const gone = show({ name: GONE_THERE, open: false, gone: true });

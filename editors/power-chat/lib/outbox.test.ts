@@ -78,7 +78,7 @@ it("keeps a refused message with the reason, to try again or discard", async () 
   const outbox = createOutbox(storage);
   const post = vi.fn((m: ChatMessage) =>
     m.id === "bad"
-      ? Promise.reject(new ChatApiError("You can't post here", "FORBIDDEN"))
+      ? Promise.reject(new ChatApiError("You can't post here.", "FORBIDDEN"))
       : accepted(m),
   );
   outbox.connect("me", post, () => {});
@@ -90,7 +90,7 @@ it("keeps a refused message with the reason, to try again or discard", async () 
     expect.objectContaining({
       id: "bad",
       failed: true,
-      reason: "You can't post here",
+      reason: "You can't post here.",
     }),
   ]);
   post.mockImplementation(accepted);

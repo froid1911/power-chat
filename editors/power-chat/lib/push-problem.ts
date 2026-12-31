@@ -343,8 +343,8 @@ export function wordsBehind(
   { message, cause, offline }: PushFailure,
   kind: PushAdvice["kind"],
 ): string | null {
-  // Offline, Connect blames its worker; an unknown error is quoted already.
-  if (offline || kind === "unknown") return null;
+  // Offline, Connect blames its worker.
+  if (offline || !(cause?.message || message)) return null;
   if (kind === "server") return `Power Chat said: ${message}`;
   if (cause) return `The browser said: ${cause.message}`;
   return `${CONNECT_SAYS.test(message) ? "Connect" : "The browser"} said: ${message}`;
@@ -509,7 +509,7 @@ export function explainPushFailure(
     return advice(
       "no-worker",
       "This Connect can't send notifications",
-      "It runs without offline support, which notifications need: that is how a development server runs. Nothing is wrong on your device. Whoever runs this Connect can switch it on.",
+      "It runs without offline support, which notifications need. Nothing is wrong on your device. Whoever looks after your workspace can switch it on.",
       { retry: false },
     );
   }
@@ -564,7 +564,9 @@ export function explainPushFailure(
   return advice(
     "unknown",
     "Notifications couldn't be switched on",
-    failure.message || "The browser didn't say why.",
+    failure.message
+      ? "The browser gave a reason that we don't know."
+      : "The browser didn't say why.",
     {
       steps: [
         "Try again.",

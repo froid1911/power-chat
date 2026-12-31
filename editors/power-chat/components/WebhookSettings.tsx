@@ -52,7 +52,7 @@ export function WebhookSettings({
   }, [api, serverId, me.id]);
   // Through `run`, so that the reason shows.
   const loadFirst = useCallback(() => {
-    void run(load).then((ok) => setFailed(!ok));
+    void run(load, "load the webhooks").then((ok) => setFailed(!ok));
   }, [run, load]);
   useEffect(loadFirst, [loadFirst]);
   const loaded = webhooks !== null;

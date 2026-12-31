@@ -16,6 +16,7 @@ import { usePictureDraft } from "../lib/channel-pictures.js";
 import type { ChatApi, ChatFeatures, Moderation } from "../lib/api.js";
 import type { BotReturn } from "../lib/bot-login.js";
 import { AVATAR_COLORS, type Me } from "../lib/identity.js";
+import { plainError } from "../lib/plain-error.js";
 import {
   can,
   type Channel,
@@ -137,14 +138,14 @@ export function ServerSettings({
   const leaving = useLeaving();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const run = useCallback(async (work: () => Promise<void>) => {
+  const run = useCallback<PageProps["run"]>(async (work, what) => {
     setBusy(true);
     setError(null);
     try {
       await work();
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e, what));
       return false;
     } finally {
       setBusy(false);
@@ -930,7 +931,7 @@ function Security(props: PageProps) {
   );
   useEffect(() => {
     // Through `run`, so that the reason shows.
-    load().catch((e: Error) => run(() => Promise.reject(e)));
+    load().catch((e: Error) => run(() => Promise.reject(e), "load this page"));
   }, [run, load]);
   const nameOf = (id: string) =>
     state.members.find((m) => m.id === id)?.name ?? shortId(id);
@@ -945,7 +946,7 @@ function Security(props: PageProps) {
                 <Note>
                   {rules.checksIdentity
                     ? "Guests aren't signed in with Renown, so nobody knows who they really are. Turned off, only signed-in people can use this chat."
-                    : "This Switchboard doesn't check who people are, so guests can't be told apart."}
+                    : "Your workspace doesn't check who people are, so guests can't be told apart."}
                 </Note>
               </div>
               <Switch

@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { KnownBot } from "../lib/bot-directory.js";
 import { peopleAmong } from "../lib/bots.js";
 import { isBot } from "../lib/bots.js";
+import { plainError } from "../lib/plain-error.js";
 import {
   can,
   channelLevel,
@@ -93,7 +94,7 @@ export function ChannelAccessDialog({
     try {
       await onManage(actions);
     } catch (err) {
-      setError((err as Error).message);
+      setError(plainError(err, "change who can see this channel"));
     } finally {
       setBusy(false);
     }

@@ -26,6 +26,7 @@ import { Hopeless } from "../lib/file-reader.js";
 import { formatBytes } from "../lib/files.js";
 import { pageGuard } from "../lib/heavy-page.js";
 import { offerPage } from "../lib/page-actions.js";
+import { plainError } from "../lib/plain-error.js";
 import { type Control, FileControls } from "./FileControls.js";
 import { PageInside } from "./FileInside.js";
 import type { CleanPage, Drawable } from "./FilePage.js";
@@ -104,7 +105,11 @@ function useStart(
       .catch((error: Error) => {
         if (signal.aborted) return;
         if (error instanceof Hopeless) hopeless.set(key, error);
-        setFailed({ key, error });
+        const text = plainError(error, "show this file");
+        setFailed({
+          key,
+          error: error instanceof Hopeless ? error : new Error(text),
+        });
       })
       .finally(() => done?.());
     return () => gone.abort();

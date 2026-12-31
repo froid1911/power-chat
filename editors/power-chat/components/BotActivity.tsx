@@ -39,7 +39,7 @@ export function BotActivity({
       const first = await read(null);
       setRuns(first);
       setMore(first.length >= PAGE);
-    }).then((ok) => setFailed(!ok));
+    }, "load what it did").then((ok) => setFailed(!ok));
   }, [run, read]);
   useEffect(loadFirst, [loadFirst]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -72,7 +72,7 @@ export function BotActivity({
         return [...(all ?? []), ...next.filter((r) => !known.has(r.id))];
       });
       setMore(next.length >= PAGE);
-    }).finally(() => setLoading(false));
+    }, "load what it did").finally(() => setLoading(false));
   };
   if (!runs)
     return failed && !busy ? (

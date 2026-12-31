@@ -62,6 +62,7 @@ import {
   type ServerState,
 } from "../lib/server.js";
 import { useRoomy } from "../lib/narrow.js";
+import { plainError } from "../lib/plain-error.js";
 import { picturesAround, type Viewed } from "../lib/viewed.js";
 import { isSameSender } from "../lib/webhooks.js";
 import { useWide } from "../lib/wide.js";
@@ -693,7 +694,7 @@ export function ChatView({
             change(message.id, (now) =>
               withReaction(now, emoji, me.id, !add, place),
             );
-            notify(e.message);
+            notify(plainError(e, "save your reaction"));
           });
       },
       onEdit: async (message, content) => {
@@ -701,7 +702,7 @@ export function ChatView({
           replace(await api.edit(serverId, message.id, content, me.id));
           return true;
         } catch (e) {
-          notify((e as Error).message);
+          notify(plainError(e, "save your change"));
           return false;
         }
       },
@@ -713,7 +714,7 @@ export function ChatView({
         api
           .remove(serverId, message.id, me.id)
           .then(replace)
-          .catch((e: Error) => notify(e.message));
+          .catch((e: Error) => notify(plainError(e, "delete this message")));
       },
       onJump: (messageId) => void jump(messageId),
       onCopy: (message) =>
@@ -1055,12 +1056,12 @@ export function ChatView({
                 role="status"
                 className="m-4 rounded-lg border border-[var(--pc-line)] p-3 text-sm text-[var(--pc-text-2)]"
               >
-                Can't reach the Switchboard. Trying again…
+                We can't load your messages right now. Trying again…
               </p>
             )}
             {view.error && (
               <p className="m-4 rounded-lg border border-[var(--pc-danger)]/40 p-3 text-sm text-[var(--pc-danger)]">
-                History didn't load: {view.error}{" "}
+                {view.error}{" "}
                 <GhostButton
                   onClick={() => {
                     // The button goes, and the keyboard would be nowhere.
@@ -1291,7 +1292,7 @@ export function ChatView({
               api
                 .stopBot(work.serverId, work.runId)
                 .then(() => works.end(work.runId))
-                .catch((e: Error) => notify(e.message))
+                .catch((e: Error) => notify(plainError(e, "stop this")))
             }
           />
         }
@@ -1364,8 +1365,8 @@ function CatchingUpNote() {
       role="status"
       className="mx-4 mb-2 shrink-0 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-3 py-2 text-[13px] text-[var(--pc-text-2)] max-md:mx-2!"
     >
-      The server is catching up. Newer messages will appear shortly; nothing is
-      lost.
+      We're still getting the newest messages ready. They will appear shortly;
+      nothing is lost.
     </p>
   );
 }

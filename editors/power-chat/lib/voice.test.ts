@@ -408,7 +408,7 @@ describe("a call", () => {
     expect(FakeRoom.all).toHaveLength(6);
     expect(voice.get()).toMatchObject({
       phase: "failed",
-      problem: "The voice server can't be reached. Try again in a moment.",
+      problem: "The call can't be reached. Try again in a moment.",
     });
     expect([beats, sound.mock.calls]).toEqual([[], []]);
   });
@@ -429,7 +429,8 @@ describe("a call", () => {
     expect(FakeRoom.all).toHaveLength(2);
     expect(voice.get()).toMatchObject({
       phase: "failed",
-      problem: "The voice server refused to let you in. (NotAllowed 401)",
+      problem:
+        "You weren't let into the call. If it stays like this, ask whoever looks after your workspace.",
     });
   });
 
@@ -1402,7 +1403,7 @@ describe("a call that is ended", () => {
       canTalk: true,
     });
     api.joinVoice.mockRejectedValue(
-      Object.assign(new Error("The Switchboard can't be reached."), {
+      Object.assign(new Error("No answer from the chat"), {
         code: "UNREACHABLE",
       }),
     );
@@ -1425,7 +1426,9 @@ describe("a call that is ended", () => {
     await vi.advanceTimersByTimeAsync(70_000);
     expect(voice.get()).toMatchObject({
       phase: "failed",
-      problem: expect.stringMatching(/Switchboard can't be reached/) as string,
+      problem: expect.stringMatching(
+        /^We couldn't connect you to the call\./,
+      ) as string,
     });
   });
 
@@ -1581,7 +1584,7 @@ describe("a call that is ended", () => {
     void voice.join(target());
     await vi.advanceTimersByTimeAsync(60_000);
     connect.mockRestore();
-    expect(voice.get().problem).toMatch(/voice server can't be reached/);
+    expect(voice.get().problem).toMatch(/^The call can't be reached/);
   });
 });
 

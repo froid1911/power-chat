@@ -2,6 +2,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { ChatApiError } from "../lib/api.js";
 import type { Answer, BotReturn } from "../lib/bot-login.js";
+import { plainError } from "../lib/plain-error.js";
 import { Notice } from "./bot-parts.js";
 import { GhostButton } from "./ui.js";
 
@@ -39,10 +40,10 @@ export function useBotLoginEnd(
     setLogin("BUSY");
     const over = finish(answer).then(
       (): Login => null,
-      ({ code, message }: ChatApiError): Login => ({
-        text: message,
+      (error: ChatApiError): Login => ({
+        text: plainError(error, "finish the sign-in with OpenRouter"),
         // Not asked at all, the code is still good.
-        again: code === "UNREACHABLE" ? answer : undefined,
+        again: error.code === "UNREACHABLE" ? answer : undefined,
       }),
     );
     ends.set(answer.code, { now: "BUSY", over });

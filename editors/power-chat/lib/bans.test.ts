@@ -38,7 +38,7 @@ describe("what the dialog says a ban does", () => {
   });
   it("says what stays open, and why", () => {
     expect(said({ drive: "STAYS_SWITCHBOARD" })).toMatch(
-      /run this Switchboard.*still read/,
+      /run your workspace.*still read/,
     );
     expect(said({ drive: "STAYS_OWNER" })).toMatch(/own this chat's drive/);
     expect(said({ drive: "NONE", level: null, driveOpen: true })).toMatch(
@@ -93,7 +93,7 @@ describe("what the list says about a ban", () => {
   it("says what stays, and what they get back", () => {
     expect(banNotes(ban({ driveStays: "STAYS_SWITCHBOARD" }))).toEqual([
       {
-        text: "Runs this Switchboard, so can still read what is stored on it.",
+        text: "Runs your workspace, so can still read what is stored in it.",
         open: false,
       },
     ]);
@@ -107,7 +107,9 @@ describe("what the list says about a ban", () => {
   it("says that they can open the chat's document by another way, which can't be helped here", () => {
     const [note] = banNotes(ban({ otherWay: true }));
     expect(note).toMatchObject({ open: false, warns: true });
-    expect(note.text).toMatch(/still open this chat's document.*another drive/);
+    expect(note.text).toMatch(
+      /still open what is stored of this chat.*another drive/,
+    );
     expect(banNotes(ban({ otherWay: false }))).toEqual([]);
     expect(banNotes(ban({ otherWay: null }))).toEqual([]);
   });

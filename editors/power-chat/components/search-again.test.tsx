@@ -35,15 +35,15 @@ it("asks again, and shows the newer answer in place of the error or the old one"
     return JSON.stringify(view.now().map(({ props }) => props.children));
   };
   search.mockReset();
-  search.mockRejectedValueOnce(new Error("No connection"));
+  search.mockRejectedValueOnce(new Error("There is no connection."));
   view.change({ round: 2 });
-  expect(await answered()).toContain("No connection");
+  expect(await answered()).toContain("There is no connection.");
 
   const found = { messages: [], total: 0, totalCapped: false, tookMs: 2 };
   search.mockResolvedValueOnce(found);
   view.change({ round: 3 });
   const empty = await answered();
-  expect(empty).not.toContain("No connection");
+  expect(empty).not.toContain("There is no connection.");
   expect(empty).toContain("Nothing matches");
 
   const tea = {

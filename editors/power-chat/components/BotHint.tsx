@@ -12,6 +12,7 @@ import {
 } from "../lib/bot-directory.js";
 import { botIdOf, isBot, botsMentioned, obstacleOf } from "../lib/bots.js";
 import { useBotsHere, useChat, useIsUnsureOfBots } from "../lib/chat.js";
+import { plainError } from "../lib/plain-error.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { webhookIdOf } from "../lib/webhooks.js";
 import { can, type Channel, type ServerState } from "../lib/server.js";
@@ -147,7 +148,7 @@ function LetAnswer({
     void api.services
       .quiet(serverId, webhookIdOf(service.id), channel.id, false)
       .then(() => bots.look(serverId))
-      .catch((e: Error) => notify(e.message))
+      .catch((e: Error) => notify(plainError(e, "change this bot")))
       .finally(() => setBusy(false));
   };
   return (
@@ -180,7 +181,7 @@ function Hint({
     setBusy(true);
     void work()
       .then(() => bots.look(serverId))
-      .catch((e: Error) => notify(e.message))
+      .catch((e: Error) => notify(plainError(e, "change this bot")))
       .finally(() => setBusy(false));
   };
   const add = (to: Channel) =>

@@ -38,7 +38,7 @@ it("says it in words when no answer comes", async () => {
   // What fetch rejects with, in the words of each browser.
   await expect(
     keepBytes(file("g"), () => Promise.reject(new TypeError("Load failed"))),
-  ).rejects.toThrow("Look at your connection.");
+  ).rejects.toThrow("Check your connection and try again.");
 });
 
 it("lets go of what nobody looked at for long, once it is too much", async () => {
@@ -88,5 +88,5 @@ it("waits until the server has said whether it has files", async () => {
   chat.features = { filesPath: null };
   none.view.now();
   await rest();
-  expect(none.said).toHaveBeenCalledWith("This server has no files.");
+  expect(none.said).toHaveBeenCalledWith("Files aren't available here yet.");
 });

@@ -26,6 +26,7 @@ import { useNarrow } from "../lib/narrow.js";
 import { paintPage } from "../lib/page-color.js";
 import { toTake } from "../lib/page-theme.js";
 import { coverScreen } from "../lib/picture-stage.js";
+import { plainError } from "../lib/plain-error.js";
 import { useNames } from "../lib/profiles.js";
 import type { Entry } from "../lib/readers/archive.js";
 import { type Limits, useZoom } from "../lib/use-zoom.js";
@@ -120,7 +121,11 @@ function useContent(opened: Opened, source: boolean) {
     const { signal } = gone;
     contentOf(opened, source, signal).then(
       (content) => !signal.aborted && setContent({ ...content, source }),
-      (e: Error) => !signal.aborted && setError(e),
+      (e: Error) => {
+        if (signal.aborted) return;
+        const text = plainError(e, "show this file");
+        setError(e instanceof Hopeless ? e : new Error(text));
+      },
     );
     return () => gone.abort();
   }, [opened, source, attempt]);
@@ -321,7 +326,7 @@ function Level({
       .bytes()
       .then((bytes) => toTake(bytes, what.file.fileName))
       .then((bytes) => saveBlob(bytes, what.file.fileName))
-      .catch((e: Error) => say(e.message));
+      .catch((e: Error) => say(plainError(e, "download this file")));
   const download = (what: Opened) =>
     isRisky(what.file.fileName) ? setAsking(what) : save(what);
   const entryOf = useCallback(

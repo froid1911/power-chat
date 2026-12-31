@@ -12,6 +12,7 @@ import { useBotChange, useChat } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { useKeepsFocus } from "../lib/keep-focus.js";
 import { cardOnClock } from "../lib/own-clock.js";
+import { plainError } from "../lib/plain-error.js";
 import { useNames } from "../lib/profiles.js";
 import { signChange } from "../lib/signing.js";
 import { FoldPart } from "./BotMessage.js";
@@ -360,7 +361,7 @@ function Decide({ change, titleId }: { change: BotChange; titleId: string }) {
     } catch (error) {
       // Someone else may have been faster: then the card says so instead.
       await changes.look(id);
-      setProblem((error as Error).message);
+      setProblem(plainError(error, "send your answer"));
     }
     setSure(false);
     setBusy(null);

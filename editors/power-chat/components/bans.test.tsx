@@ -50,7 +50,7 @@ describe("right after a ban", () => {
   });
   it("offers nothing where nothing can be done here", () => {
     const html = drawn(ban({ otherWay: true }));
-    expect(html).toContain("Can still open this chat&#x27;s document");
+    expect(html).toContain("Can still open what is stored of this chat");
     expect(html).not.toContain("Take the access away");
   });
   it("says that it couldn't look, and looks again", () => {

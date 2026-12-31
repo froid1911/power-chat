@@ -102,7 +102,7 @@ export function OutgoingDetails({
   );
   useEffect(() => {
     // Through `run`, so that the reason shows.
-    load().catch((e: Error) => run(() => Promise.reject(e)));
+    load().catch((e: Error) => run(() => Promise.reject(e), "load this page"));
     const timer = pollWhileSeen(
       () => void load().catch(() => undefined),
       AGAIN_MS,

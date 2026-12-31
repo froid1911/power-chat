@@ -139,7 +139,7 @@ const toDo = ({ app, bot, isMine }: RowProps): string | null => {
   const { name } = app;
   const trouble = troubleOf(app);
   return trouble === "GONE"
-    ? "Disconnect it: its drive is no longer on this Switchboard, so there is nothing left to read."
+    ? "Disconnect it: its drive isn't in your workspace any more, so there is nothing left to read."
     : trouble === "AWAY"
       ? "Try again in a moment: it didn't answer just now."
       : trouble === "SHUT"

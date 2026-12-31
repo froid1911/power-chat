@@ -269,11 +269,12 @@ export function useUploads(
         });
       } catch (error) {
         if (controller.signal.aborted) return;
+        console.error("Couldn't send the file:", error);
         update(key, {
           status: "error",
           error:
             (error as Error).name === "UploadTooLarge"
-              ? "Too large for this Switchboard"
+              ? "Too large to send here"
               : "Upload failed",
         });
       }
@@ -332,7 +333,7 @@ export function useUploads(
     (files: File[]) => {
       if (files.length === 0) return;
       if (!client || !features?.files) {
-        onError("This Switchboard doesn't take files.");
+        onError("Sending files isn't available here yet.");
         return;
       }
       const room = features.maxFiles - count.current;

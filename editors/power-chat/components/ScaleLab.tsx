@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ChatStats } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { count, number } from "../lib/format.js";
+import { plainError } from "../lib/plain-error.js";
 import { can, type ServerState } from "../lib/server.js";
 import { CloseIcon } from "./icons.js";
 import { IconButton, PrimaryButton } from "./ui.js";
@@ -84,7 +85,7 @@ export function ScaleLab({
         onRefresh();
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError(plainError(e, "write the history"));
     }
     runRef.current = null;
     setRun(null);

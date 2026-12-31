@@ -43,6 +43,7 @@ import { BotTasks, type Tasks } from "./bot-tasks.js";
 import { JobBook, zoneHere } from "./bot-jobs.js";
 import { BotWorks, type Work } from "./bot-work.js";
 import type { Me } from "./identity.js";
+import { plainError } from "./plain-error.js";
 import { can, type ServerState, visibleChannels } from "./server.js";
 import { type Previews, previewsFor } from "./previews.js";
 import { facesFor } from "./webhook-faces.js";
@@ -740,7 +741,11 @@ export function useChannel(
       .catch((error: Error) => {
         if (gen !== generation.current) return;
         pages.drop(key);
-        setState({ ...EMPTY, loading: false, error: error.message });
+        setState({
+          ...EMPTY,
+          loading: false,
+          error: plainError(error, "load your messages"),
+        });
       })
       .finally(() => {
         if (loading.current === attempt) loading.current = null;
@@ -963,8 +968,9 @@ export function useChannel(
           // Only remembered so far: the jump stopped what brings it up to date.
           if (tookMs === null) start();
         }
-        const { code, message } = error as ChatApiError;
-        return code === "MESSAGE_NOT_FOUND" ? GONE : message;
+        return (error as ChatApiError).code === "MESSAGE_NOT_FOUND"
+          ? GONE
+          : plainError(error, "open this message");
       } finally {
         if (loading.current === attempt) loading.current = null;
       }

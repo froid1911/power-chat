@@ -11,6 +11,7 @@ import { jobsCount, standingIn } from "../lib/bot-jobs.js";
 import { useChat, useJobs, useTasksIn } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { useNarrow } from "../lib/narrow.js";
+import { plainError } from "../lib/plain-error.js";
 import { useBotFaces, useNames } from "../lib/profiles.js";
 import { ClockIcon, CloseIcon } from "./icons.js";
 import { Facts, JobLast, JobState, JobTask, JobWhenLine } from "./JobFacts.js";
@@ -273,7 +274,7 @@ function Entry({
     try {
       await work();
     } catch (error) {
-      notify((error as Error).message);
+      notify(plainError(error, "change this job"));
       void book.refresh();
     } finally {
       setBusy(false);

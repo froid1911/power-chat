@@ -31,6 +31,7 @@ import { handsIn } from "../lib/hands.js";
 import type { Me } from "../lib/identity.js";
 import { useFullScreen, useOverlay, usePictureSize } from "../lib/pair-view.js";
 import { useChat } from "../lib/chat.js";
+import { plainError } from "../lib/plain-error.js";
 import { useRecordings } from "../lib/recordings.js";
 import type { Channel, Member } from "../lib/server.js";
 import { NO_SEATS, PAGE_SIZE, seat, seatsBeside } from "../lib/stage-pages.js";
@@ -500,14 +501,13 @@ export function VoiceStage({
   const [stage, size] = useSize();
   const [starting, setStarting] = useState(false);
   const running = recordings.items.find((r) => r.state === "RECORDING");
-  const say = (error: Error) => onError(error.message);
   const [answering, setAnswering] = useState(false);
   const answerTo = (id: string, agreed: boolean) => {
     if (answering) return;
     setAnswering(true);
     void api
       .agreeToRecording(serverId, id, me.id, voice.windowId, agreed)
-      .catch(say)
+      .catch((e: Error) => onError(plainError(e, "send your answer")))
       .finally(() => {
         setAnswering(false);
         refresh();
@@ -521,7 +521,11 @@ export function VoiceStage({
         ? api.changeRecording("Stop", serverId, running.id, me.id)
         : api.startRecording(serverId, channel.id, me.id, voice.windowId)
     )
-      .catch(say)
+      .catch((e: Error) =>
+        onError(
+          plainError(e, running ? "stop the recording" : "start the recording"),
+        ),
+      )
       .finally(() => {
         setStarting(false);
         refresh();
@@ -781,7 +785,7 @@ export function VoiceStage({
   );
   const note =
     available === false
-      ? "Voice isn't set up on this Switchboard. Whoever runs it can add a voice server."
+      ? "Voice isn't set up here yet. Ask whoever looks after your workspace."
       : phase === "failed"
         ? call?.problem
         : phase === "connecting" && call?.waiting

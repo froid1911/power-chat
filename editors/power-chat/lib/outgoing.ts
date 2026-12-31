@@ -156,7 +156,7 @@ export function outgoingTestText(
   if (status !== null && status >= 400 && status < 500) {
     return `The test reached ${host}, but the service refused it with ${status}. It has to answer with 200 or another 2xx, also to a test.`;
   }
-  return `The test didn't arrive. ${reasonOf(delivery) ?? "The server gave no reason."}`;
+  return `The test didn't arrive. ${reasonOf(delivery) ?? "We don't know why."}`;
 }
 
 // ── changing one ──────────────────────────────────────────────────────────

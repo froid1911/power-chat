@@ -28,7 +28,14 @@ import {
 } from "./BotComputer.js";
 import { BotModels } from "./BotModels.js";
 import { Confirm, Heading, Note } from "./settings-parts.js";
-import { Field, GhostButton, inputClass, PrimaryButton, Switch } from "./ui.js";
+import {
+  Field,
+  GhostButton,
+  inputClass,
+  PrimaryButton,
+  Switch,
+  TechnicalDetails,
+} from "./ui.js";
 
 export type AiProps = BotPageProps & {
   /** Whether this Switchboard can keep a key at all. */
@@ -78,15 +85,14 @@ export function BotAi(props: AiProps) {
       {!keepsKeys && (
         <Notice warns>
           {linksComputers
-            ? "This server can't keep keys yet, so only an AI on your own computer works here. "
-            : "This server can't keep keys yet, so its bots have no AI. "}
-          {linksComputers
-            ? "For the others, whoever runs it has to set"
-            : "Whoever runs it has to set"}{" "}
-          <code className="font-[family-name:var(--pc-mono)] text-[12.5px] [overflow-wrap:anywhere]">
-            PH_WORKFLOWS_SECRETS_MASTER_KEY
-          </code>{" "}
-          and start it again.
+            ? "Keys can't be kept here yet, so only an AI on your own computer works. For the others, ask whoever looks after your workspace."
+            : "Keys can't be kept here yet, so bots have no AI. Ask whoever looks after your workspace."}
+          <TechnicalDetails>
+            <code className="font-[family-name:var(--pc-mono)]">
+              PH_WORKFLOWS_SECRETS_MASTER_KEY
+            </code>{" "}
+            isn't set.
+          </TechnicalDetails>
         </Notice>
       )}
       <WantsToJoin busy={busy} ai={mine} />
@@ -141,7 +147,7 @@ export function BotAi(props: AiProps) {
                   {keepsKeys && (
                     <Group
                       title="Always there"
-                      hint="It runs on this server, and everyone you allow may ask."
+                      hint="It runs in your workspace, and everyone you allow may ask."
                     >
                       <Keys {...props} />
                     </Group>
@@ -260,8 +266,8 @@ function Keys(props: AiProps) {
   return (
     <>
       <Note>
-        The people who run this server could technically read this key. Use one
-        made for this bot, with a limit.
+        The people who run your workspace could technically read this key. Use
+        one made for this bot, with a limit.
       </Note>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,250px),1fr))] gap-3">
         <SignIn {...props} />

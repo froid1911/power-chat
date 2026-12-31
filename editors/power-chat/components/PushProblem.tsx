@@ -15,7 +15,8 @@ import {
   waitingHint,
   wordsBehind,
 } from "../lib/push-problem.js";
-import { GhostButton, PrimaryButton } from "./ui.js";
+import { GhostButton, PrimaryButton, TechnicalDetails } from "./ui.js";
+import { plainError } from "../lib/plain-error.js";
 
 type Brands = { userAgentData?: { brands?: Array<{ brand: string }> } };
 
@@ -34,14 +35,20 @@ export function pushEnvNow(): PushEnv {
   return pushEnvOf(navigator.userAgent, hints);
 }
 
-/** An error, and what is behind it if it came from switching on. */
+/** An error in words, and what is behind it if it came from switching on. */
 export type PushError = { message: string; failure: PushFailure | null };
 
 /** Taken when it happens: the next renewal forgets what is behind it. */
-export const pushErrorOf = ({ message }: { message: string }): PushError => ({
-  message,
-  failure: pushFailureBehind(message, pushAttempts.get()),
-});
+export function pushErrorOf(error: { message: string }): PushError {
+  const failure = pushFailureBehind(error.message, pushAttempts.get());
+  // What is behind it is explained by itself.
+  return {
+    message: failure
+      ? error.message
+      : plainError(error, "change your notifications"),
+    failure,
+  };
+}
 
 export const adviceOn = (failure: PushFailure): PushAdvice =>
   explainPushFailure(
@@ -199,11 +206,7 @@ export function PushProblem({
           Try again
         </PrimaryButton>
       )}
-      {words && (
-        <p className="mt-2 break-words text-[12px] text-[var(--pc-text-2)]">
-          {words}
-        </p>
-      )}
+      {words && <TechnicalDetails>{words}</TechnicalDetails>}
     </div>
   );
 }

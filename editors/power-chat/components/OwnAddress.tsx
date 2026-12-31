@@ -50,7 +50,7 @@ export function OwnAddress(props: Props) {
       </Note>
       {!provesPeople ? (
         <Notice>
-          This server doesn't check who is writing, so no bot can have an
+          Your workspace doesn't check who is writing, so no bot can have an
           address of its own here.
         </Notice>
       ) : !address ? (
@@ -153,7 +153,7 @@ function There(props: Props & { address: Own }) {
   );
   useEffect(() => {
     // Through `run`, so that the reason shows.
-    load().catch((e: Error) => run(() => Promise.reject(e)));
+    load().catch((e: Error) => run(() => Promise.reject(e), "load this page"));
     const timer = pollWhileSeen(
       () => void load().catch(() => undefined),
       AGAIN_MS,

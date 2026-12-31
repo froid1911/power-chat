@@ -29,22 +29,13 @@ type JoinProblem = {
 
 /** What went wrong on LiveKit's side, in words. */
 export function joinProblem(error: unknown, online = true): JoinProblem {
-  const {
-    reasonName,
-    status,
-    message = "",
-  } = (error ?? {}) as {
+  const { reasonName, message = "" } = (error ?? {}) as {
     reasonName?: string;
-    status?: number;
     message?: string;
   };
-  // A short code to pass on: a phone has no console to look into.
-  const code = reasonName
-    ? ` (${[reasonName, status].filter(Boolean).join(" ")})`
-    : "";
   if (reasonName === "NotAllowed") {
     return {
-      text: `The voice server refused to let you in.${code}`,
+      text: "You weren't let into the call. If it stays like this, ask whoever looks after your workspace.",
       meanwhile: null,
       answers: true,
     };
@@ -58,14 +49,14 @@ export function joinProblem(error: unknown, online = true): JoinProblem {
   }
   if (/pc connection|peer ?connection/i.test(message)) {
     return {
-      text: `The voice server answers, but sound can't get through. Try again. If it stays like this, a VPN, a firewall or a browser extension may be blocking calls.${code}`,
+      text: "The call is there, but sound can't get through. Try again. If it stays like this, a VPN, a firewall or a browser extension may be blocking calls.",
       meanwhile: "Sound doesn't get through yet. Trying again…",
       answers: true,
     };
   }
   return {
-    text: `The voice server can't be reached. Try again in a moment.${code}`,
-    meanwhile: "The voice server doesn't answer yet. Trying again…",
+    text: "The call can't be reached. Try again in a moment.",
+    meanwhile: "The call doesn't answer yet. Trying again…",
     answers: false,
   };
 }

@@ -40,8 +40,7 @@ const GONE =
   "This page wanted to go to another address, which it can't do in here.";
 const LEFT = "This page was stopped, as the chat was about to be left.";
 const NO_START = "The page couldn't be started. Look at your connection.";
-const OLD =
-  "To run it here, this Switchboard needs a newer version of Power Chat.";
+const OLD = "Running pages isn't available here yet.";
 
 /** Lets a page run, once its reader says so. */
 export function useRun(wants: Wants | undefined) {

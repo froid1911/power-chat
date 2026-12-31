@@ -52,7 +52,7 @@ export function peopleOf(
   const giver = (address: string) => {
     const id = address.toLowerCase();
     if (id === me) return "you";
-    if (!ADDRESS.test(id)) return "Switchboard";
+    if (!ADDRESS.test(id)) return "your workspace";
     return members.get(id)?.name ?? shortId(id);
   };
   const ids = new Set([...members.keys(), ...entries.keys()]);

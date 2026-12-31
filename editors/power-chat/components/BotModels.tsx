@@ -21,6 +21,7 @@ import {
   looksNothingUp,
   suggestionsAmong,
 } from "../lib/bots.js";
+import { plainError } from "../lib/plain-error.js";
 import { type BotPageProps, Card, Notice } from "./bot-parts.js";
 import { CheckIcon } from "./icons.js";
 import { countOf, Heading, Note, smallSelect } from "./settings-parts.js";
@@ -63,7 +64,10 @@ export function BotModels({
     api
       .botModels(serverId, me.id, provider, bot.id)
       .then((all) => live && setAnswer({ asked, models: all }))
-      .catch((e: Error) => live && setAnswer({ asked, error: e.message }));
+      .catch(
+        (e: Error) =>
+          live && setAnswer({ asked, error: plainError(e, "load the models") }),
+      );
     return () => {
       live = false;
     };

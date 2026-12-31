@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MeetingLine, Recording } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { formatTime, useClock24h } from "../lib/clock.js";
+import { plainError } from "../lib/plain-error.js";
 import {
   asText,
   clock,
@@ -132,7 +133,9 @@ function VaultLine({
     setSending(true);
     api
       .sendMeeting(serverId, recording.id, me.id)
-      .then(onChange, (error: Error) => onError(error.message))
+      .then(onChange, (error: Error) =>
+        onError(plainError(error, "send this meeting to the vault")),
+      )
       .finally(() => setSending(false));
   };
   return (
@@ -207,7 +210,7 @@ function usePlayer(recordingId: string, onError: (message: string) => void) {
       onError(
         (error as Error).name === "NotSupportedError"
           ? "This browser can't play the recording."
-          : (error as Error).message,
+          : plainError(error, "play this recording"),
       );
     }
   };
@@ -237,7 +240,10 @@ export function Transcript({
     api
       .meeting(serverId, recording.id, me.id)
       .then((found) => live && setAll(found))
-      .catch((error: Error) => live && setFailed(error.message));
+      .catch(
+        (error: Error) =>
+          live && setFailed(plainError(error, "load this meeting")),
+      );
     return () => {
       live = false;
     };
@@ -347,7 +353,15 @@ export function RecordingsDialog({
         setSure(null);
         onChange();
       },
-      (error: Error) => onError(error.message),
+      (error: Error) =>
+        onError(
+          plainError(
+            error,
+            what === "Delete"
+              ? "delete this recording"
+              : "finish this recording",
+          ),
+        ),
     );
   const takeBack = (id: string) =>
     api.agreeToRecording(serverId, id, me.id, voice.windowId, false).then(
@@ -356,7 +370,7 @@ export function RecordingsDialog({
         setOpenId(null);
         onChange();
       },
-      (error: Error) => onError(error.message),
+      (error: Error) => onError(plainError(error, "take your words out")),
     );
   return (
     <Modal

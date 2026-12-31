@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatApi } from "./api.js";
 import type { OutgoingSettings, OutgoingWebhook } from "./services-api.js";
 import type { Me } from "./identity.js";
+import { plainError } from "./plain-error.js";
 import { pollWhileSeen } from "./poll.js";
 
 /** To notice what is sent, and what another administrator changes. */
@@ -33,7 +34,7 @@ export function useServices({
   const loadFirst = useCallback(() => {
     load().then(
       () => setFailed(null),
-      (e: Error) => setFailed(e.message),
+      (e: Error) => setFailed(plainError(e, "load them")),
     );
   }, [load]);
   useEffect(loadFirst, [loadFirst]);
@@ -96,7 +97,7 @@ export function useServices({
             take(now);
             return [];
           },
-          (e: Error) => [`${name}. ${e.message}`],
+          (e: Error) => [`${name}. ${plainError(e, "pause it")}`],
         ),
       ),
     );

@@ -5,6 +5,7 @@
 import { createContext, useCallback, useEffect, useState } from "react";
 import type { Attachment, ChatMessage } from "./api.js";
 import { useChat } from "./chat.js";
+import { plainError } from "./plain-error.js";
 
 const MOST_BYTES = 48 * 1024 * 1024;
 const kept = new Map<string, { blob: Promise<Blob>; size: number }>();
@@ -12,7 +13,7 @@ const kept = new Map<string, { blob: Promise<Blob>; size: number }>();
 /** Without an answer from the server, a browser only says "Failed to fetch". */
 const inWords = (e: unknown): never => {
   if (!(e instanceof TypeError)) throw e;
-  throw new Error("The file couldn't be loaded. Look at your connection.");
+  throw new Error(plainError(e, "load this file"));
 };
 
 export function keepBytes(
@@ -57,7 +58,7 @@ export function useBytes() {
   return useCallback(
     async (message: ChatMessage, file: Attachment): Promise<Blob> => {
       const from = isTold ? path : await later.path;
-      if (!from) throw new Error("This server has no files.");
+      if (!from) throw new Error("Files aren't available here yet.");
       return keepBytes(file, () => api.fetchFile(from, message.id, file.id));
     },
     [api, isTold, path, later],

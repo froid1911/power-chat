@@ -5,6 +5,7 @@
  * whichever channel is open, and every tab of the browser sees the same.
  */
 import type { ChatMessage } from "./api.js";
+import { plainError } from "./plain-error.js";
 import { type Attempt, keepTrying } from "./retry.js";
 
 /** A message that isn't delivered yet, as the chat shows it. */
@@ -148,7 +149,8 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
           remove(writer, id);
         })
         .catch((error: Error) => {
-          if (current === mineNow) refuse(writer, id, error.message);
+          if (current === mineNow)
+            refuse(writer, id, plainError(error, "send your message"));
         })
         .finally(() => {
           if (current !== mineNow) return;

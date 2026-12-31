@@ -1087,8 +1087,15 @@ export class ChatApiError extends Error {
   constructor(
     message: string,
     readonly code?: string,
+    /** What the answer's status was; 0 when none came. */
+    readonly status?: number,
   ) {
     super(message);
+  }
+
+  /** Where `plainError` looks for the code, as in an answer. */
+  get extensions(): { code?: string } {
+    return { code: this.code };
   }
 }
 
@@ -1109,12 +1116,39 @@ const SEED_MS = 10 * 60_000;
 /** A bot may take five minutes for an answer. */
 const BOT_MS = 6 * 60_000;
 
-/** No answer from the chat itself: worth trying again. */
-const unreachable = (status?: number) =>
+/**
+ * No answer from the chat itself: worth trying again. The text is for the
+ * console; `plainError` makes the one that people read.
+ */
+const unreachable = (status = 0) =>
   new ChatApiError(
-    `The Switchboard can't be reached${status ? ` (${status})` : ""}. Try again in a moment.`,
+    `No answer from the chat${status ? ` (${status})` : ""}`,
     "UNREACHABLE",
+    status,
   );
+
+/** What the permissions are called in the settings. */
+const PERMISSION_NAMES: Record<string, string> = {
+  ADMINISTRATOR: "Administrator",
+  MANAGE_SERVER: "Manage server",
+  MANAGE_CHANNELS: "Manage channels",
+  MANAGE_ROLES: "Manage roles",
+  MANAGE_MESSAGES: "Manage messages",
+};
+/**
+ * "Forbidden: insufficient permissions to post in this channel" reads better
+ * as "You don't have permission to post in this channel."
+ */
+function refusalOf(message: string): string {
+  const why = /^Forbidden: insufficient permissions (.+?)\.?$/i.exec(message);
+  if (!why) return message;
+  const missing = /^without the (\w+) permission$/.exec(why[1])?.[1];
+  if (!missing) return `You don't have permission ${why[1]}.`;
+  const name = PERMISSION_NAMES[missing];
+  return name
+    ? `You need the ${name} permission to do this.`
+    : "You don't have permission to do this.";
+}
 
 const HEARTBEAT = `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$hand:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean,$chimes:String){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,hand:$hand,leaving:$leaving,windowId:$windowId,active:$active,chimes:$chimes){ ${PRESENCE} } }`;
 const PUSH_SETTINGS =
@@ -1249,7 +1283,7 @@ export class ChatApi {
     if (status === 401) {
       loginWatch.rejected();
       throw new ChatApiError(
-        "Your login was rejected. Sign in again.",
+        "Your sign-in wasn't accepted. Please sign in again.",
         "SIGNED_OUT",
       );
     }
@@ -1260,18 +1294,11 @@ export class ChatApi {
       const first = json.errors[0];
       const code = first.extensions?.code;
       refusals.tell(code, variables);
-      // "Forbidden: insufficient permissions to post in this channel" reads
-      // better as "You don't have permission to post in this channel".
       const message =
-        code === "FORBIDDEN"
-          ? first.message.replace(
-              /^Forbidden: insufficient permissions\s*/i,
-              "You don't have permission ",
-            )
-          : first.message;
+        code === "FORBIDDEN" ? refusalOf(first.message) : first.message;
       throw new ChatApiError(message, code);
     }
-    if (!json.data) throw new ChatApiError(`Switchboard answered ${status}.`);
+    if (!json.data) throw new ChatApiError(`No data in the answer (${status})`);
     return json.data;
   }
 
@@ -1533,9 +1560,7 @@ export class ChatApi {
       { serverId, endpoint },
     ).catch((error: unknown) => {
       if (!isUnknownThere(error)) throw error;
-      throw new ChatApiError(
-        "This Switchboard can't send a test yet: its Power Chat is older than this one.",
-      );
+      throw new ChatApiError("Test notifications aren't available here yet.");
     });
     return data.powerChatPushTest;
   }
@@ -1954,7 +1979,9 @@ export class ChatApi {
           ? "This file isn't available."
           : response.status === 451
             ? "This file was blocked: it looks infected."
-            : `The file couldn't be loaded (${response.status}).`,
+            : `No file in the answer (${response.status})`,
+        undefined,
+        response.status,
       );
     }
   }

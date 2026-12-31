@@ -393,14 +393,14 @@ describe("what a failed switching on means", () => {
     expect(service.text).toContain("Apple's push service");
   });
 
-  it("keeps the text of an error it doesn't know, with a general hint", () => {
+  it("gives a general hint for an error it doesn't know", () => {
     const advice = explainPushFailure(
       { name: "TypeError", message: "Something nobody has seen yet" },
       CHROME,
       "granted",
     );
     expect(advice.kind).toBe("unknown");
-    expect(advice.text).toBe("Something nobody has seen yet");
+    expect(advice.text).toBe("The browser gave a reason that we don't know.");
     expect(advice.steps[0]).toBe("Try again.");
     expect(advice.retry).toBe(true);
   });
@@ -569,7 +569,10 @@ describe("what is behind Connect's one sentence for its push worker", () => {
       "The browser said: The user denied it.",
     );
     expect(wordsBehind({ ...failure, offline: true }, "network")).toBeNull();
-    expect(wordsBehind(failure, "unknown")).toBeNull();
+    expect(wordsBehind({ name: "Error", message: "Odd" }, "unknown")).toBe(
+      "The browser said: Odd",
+    );
+    expect(wordsBehind({ name: "Error", message: "" }, "unknown")).toBeNull();
   });
 
   it("credits Connect with all of its own sentences", () => {

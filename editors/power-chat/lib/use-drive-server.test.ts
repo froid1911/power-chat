@@ -276,7 +276,8 @@ afterAll(() => {
   for (const listener of theirs) process.on(UNHANDLED, listener);
 });
 
-const CANT_REACH = "The Switchboard can't be reached. Try again in a moment.";
+const CANT_REACH =
+  "We couldn't open this chat. Check your connection and try again.";
 const NOT_OPEN = "isn't open to you";
 const ACK = JSON.stringify(Object.fromEntries([["type", "connection_ack"]]));
 

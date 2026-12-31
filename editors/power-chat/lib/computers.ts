@@ -30,7 +30,7 @@ export const shellOf = (userAgent: string): Shell =>
 export function linkLine(shell: Shell, base: string, code: string): string {
   // It is pasted into a terminal: nothing but a code and an address may be.
   if (!/^[A-Z\d-]{4,20}$/i.test(code) || /['\s]/.test(base))
-    throw new Error("The server gave a code that can't be used. Try again.");
+    throw new Error("We got a code that can't be used. Try again.");
   const fetched = `-fsSL '${base}/computer' -o ${PROGRAM}`;
   const linked = `${START} link '${base}' ${code}`;
   return shell === "WINDOWS"

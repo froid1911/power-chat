@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Gif } from "../lib/api.js";
 import { useBackInHand } from "../lib/back.js";
 import { useChat } from "../lib/chat.js";
+import { plainError } from "../lib/plain-error.js";
 import { placePopover, type PickerAnchor } from "./EmojiPicker.js";
 
 const WIDTH = 420;
@@ -85,7 +86,7 @@ export function GifPicker({
         if (live) setLanded((n) => n + 1);
       })
       .catch((e: Error) => {
-        if (live) setFailure({ term, message: e.message });
+        if (live) setFailure({ term, message: plainError(e, "load the GIFs") });
       });
     return () => {
       live = false;

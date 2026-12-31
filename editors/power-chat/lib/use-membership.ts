@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Refused } from "../components/KeptOut.js";
 import { type ChatApi, ChatApiError } from "./api.js";
 import type { Me } from "./identity.js";
+import { plainError } from "./plain-error.js";
 
 export function useMembership({
   api,
@@ -42,7 +43,13 @@ export function useMembership({
             onDoor(code);
           } else if (e instanceof ChatApiError && e.code === "NAME_TAKEN") {
             onNameTaken(e.message.replace(/\s*Pick another name\.?$/, ""));
-          } else toast(`Couldn't ${update ? "save" : "join"}: ${e.message}`);
+          } else
+            toast(
+              plainError(
+                e,
+                update ? "save your profile" : "add you to this chat",
+              ),
+            );
         }),
     [api, serverId, onRefresh, onNameTaken, toast],
   );

@@ -141,8 +141,8 @@ export function People(props: PageProps & { checksIdentity: boolean }) {
       )}
       {loaded === "open" ? (
         <Note>
-          This Switchboard is open: anyone who can reach it can open the drive
-          and join the chat.
+          Your workspace is open: anyone who can reach it can open the drive and
+          join the chat.
         </Note>
       ) : loaded === "refused" ? (
         <Note>
@@ -174,7 +174,7 @@ export function People(props: PageProps & { checksIdentity: boolean }) {
         >
           <p className="mb-2 text-[13.5px]">
             In the chat, but not on the drive's list, so they can't open it
-            (unless they run this Switchboard):
+            (unless they run your workspace):
           </p>
           <ul className="space-y-1.5">
             {outside.slice(0, 20).map((person) => (

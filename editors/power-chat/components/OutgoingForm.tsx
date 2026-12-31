@@ -36,6 +36,7 @@ import {
   PrimaryButton,
   Swatches,
   Switch,
+  TechnicalDetails,
 } from "./ui.js";
 import { Hint, PictureField, Problem, SecretField } from "./WebhookForm.js";
 import { ChannelName, focusIt } from "./webhook-parts.js";
@@ -421,8 +422,8 @@ export function OutgoingForm({
           </Notice>
           {!provesPeople && (
             <Notice>
-              This Switchboard doesn't check who people are, so anyone could
-              claim to be you or somebody you choose. That leaves only everyone.
+              Your workspace doesn't check who people are, so anyone could claim
+              to be you or somebody you choose. That leaves only everyone.
             </Notice>
           )}
         </div>
@@ -498,8 +499,8 @@ export function OutgoingForm({
 export function NoAnswers() {
   return (
     <Notice warns>
-      Answers don't work yet: this Switchboard doesn't know its public address.
-      Whoever runs it has to set PUBLIC_URL.
+      Answers aren't set up here yet. Ask whoever looks after your workspace.
+      <TechnicalDetails>PUBLIC_URL isn't set.</TechnicalDetails>
     </Notice>
   );
 }

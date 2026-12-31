@@ -42,7 +42,7 @@ export function MeetingsSettings({
   };
   useEffect(() => {
     // Through `run`, so that the reason shows.
-    load().catch((e: Error) => run(() => Promise.reject(e)));
+    load().catch((e: Error) => run(() => Promise.reject(e), "load this page"));
     const timer = pollWhileSeen(
       () => void load().catch(() => undefined),
       AGAIN_MS,
@@ -130,7 +130,7 @@ export function MeetingsSettings({
         )}
         {!on && vault.choices.length === 0 && (
           <Note>
-            You don't manage a knowledge vault on this Switchboard. Whoever
+            You don't manage a knowledge vault in your workspace. Whoever
             manages both this server and the vault can turn this on.
           </Note>
         )}

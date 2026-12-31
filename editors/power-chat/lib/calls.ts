@@ -16,6 +16,7 @@ import { type CallReach, reachMemory, ringsAt } from "./call-reach.js";
 import type { Me } from "./identity.js";
 import { takeDown } from "./notices.js";
 import type { Pictures } from "./pictures.js";
+import { plainError } from "./plain-error.js";
 import { pushDevice } from "./push-browser.js";
 import { type TalkSource, talkStore } from "./talks.js";
 import { playUntil, ring } from "./use-sound.js";
@@ -253,7 +254,7 @@ export function createCalls(deps: Deps) {
       if (!there) return void store.refreshCalls(api);
     } catch (error) {
       settled.delete(call.id);
-      problems.set(call.id, (error as Error).message);
+      problems.set(call.id, plainError(error, "answer this call"));
       return look();
     }
     set({ wanted: id });

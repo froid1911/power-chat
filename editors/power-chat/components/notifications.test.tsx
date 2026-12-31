@@ -212,10 +212,12 @@ describe("the bar that asks", () => {
   it("keeps an error about the level until one is chosen", async () => {
     const me = setUp();
     const { bar, button, change } = me.ask();
-    me.api.pushLevel.mockRejectedValueOnce(new Error("No connection"));
+    me.api.pushLevel.mockRejectedValueOnce(
+      new Error("There is no connection."),
+    );
     button("All messages").onClick();
     await settled();
-    expect(bar()?.text).toBe("No connection");
+    expect(bar()?.text).toBe("There is no connection.");
     change({ settings: { ...start, chosen: true } });
     expect(bar()).toBeUndefined();
   });
@@ -287,7 +289,7 @@ describe("the bar that asks", () => {
     let answer = (_: boolean) => {};
     me.api.pushSubscribe
       .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
-      .mockRejectedValueOnce(new Error("No connection"));
+      .mockRejectedValueOnce(new Error("There is no connection."));
     const { bar, button } = me.ask();
     button("All messages").onClick();
     await settled();
@@ -295,7 +297,7 @@ describe("the bar that asks", () => {
     saveAgain.mockClear();
     answer(true);
     await settled();
-    expect(bar()?.text).toBe("No connection");
+    expect(bar()?.text).toBe("There is no connection.");
     expect(me.hidden()).toBe(true);
     expect(saveAgain).toHaveBeenCalledTimes(1);
   });
@@ -352,7 +354,9 @@ describe("the switch that hides who wrote and what", () => {
     const me = setUp();
     await me.turnOn(false);
     const { hides } = me.dialog();
-    me.api.pushSubscribe.mockRejectedValue(new Error("No connection"));
+    me.api.pushSubscribe.mockRejectedValue(
+      new Error("There is no connection."),
+    );
     hides().onChange(true);
     await settled();
     expect(me.hidden()).toBe(false);
@@ -373,15 +377,17 @@ describe("the switch that hides who wrote and what", () => {
           .map(({ props }) => props.children);
       return [alerts(all.slice(0, sounds)), alerts(all.slice(sounds))];
     };
-    me.api.pushSubscribe.mockRejectedValue(new Error("No connection"));
+    me.api.pushSubscribe.mockRejectedValue(
+      new Error("There is no connection."),
+    );
     hides().onChange(true);
     await settled();
-    expect(said()).toEqual([["No connection"], []]);
+    expect(said()).toEqual([["There is no connection."], []]);
     // About something further down, it stands there.
-    me.api.pushLevel.mockRejectedValueOnce(new Error("No level"));
+    me.api.pushLevel.mockRejectedValueOnce(new Error("There is no level."));
     level("Nothing").onChange();
     await settled();
-    expect(said()).toEqual([[], ["No level"]]);
+    expect(said()).toEqual([[], ["There is no level."]]);
     me.api.pushSubscribe.mockResolvedValue(true);
     hides().onChange(true);
     await settled();

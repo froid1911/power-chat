@@ -32,6 +32,7 @@ import {
   loadMicStages,
   type MicPipeline,
 } from "./mic-pipeline.js";
+import { plainError } from "./plain-error.js";
 import { createScreenOn } from "./screen-on.js";
 import type { RoomSoundName } from "./sound.js";
 import {
@@ -309,7 +310,7 @@ export function createVoice({
     if (state.phase === "connected") {
       // The device slept, and the call may not have noticed the break yet.
       if (Date.now() - alive > 10 * LONG_GAP_MS) {
-        fail("The connection to the voice server was lost.");
+        fail("The connection to the call was lost.");
         return;
       }
       muteAfterGap();
@@ -1624,7 +1625,10 @@ export function createVoice({
           )
           .catch((error: Error) => {
             const { code } = error as { code?: string };
-            throw new Refused(error.message, code);
+            throw new Refused(
+              plainError(error, "connect you to the call"),
+              code,
+            );
           }),
         load(),
       ]);
@@ -1733,7 +1737,7 @@ export function createVoice({
           // It would use the old pass. Ask Switchboard instead, which knows
           // whether the call went on elsewhere.
           if (here() && opened)
-            void again("The connection to the voice server was lost.");
+            void again("The connection to the call was lost.");
         })
         .on(RoomEvent.Reconnected, () => {
           if (!here()) return;
@@ -1752,7 +1756,7 @@ export function createVoice({
           } else {
             // The channel has a new room, because someone lost access, or
             // the voice server went away. Whoever may enter gets a new pass.
-            void again("The connection to the voice server was lost.");
+            void again("The connection to the call was lost.");
           }
         });
       room = next;
@@ -1779,10 +1783,7 @@ export function createVoice({
       alive = Date.now();
       clearInterval(timer);
       timer = setInterval(beat, BEAT_MS);
-      watchRoom(
-        next,
-        () => void again("The connection to the voice server was lost."),
-      );
+      watchRoom(next, () => void again("The connection to the call was lost."));
       if (!back) sound("join");
       if (relay && chosen) void relay.wake(chosen).catch(playAsUsual);
       else if (chosen && speakers.way === "output")
@@ -1800,6 +1801,7 @@ export function createVoice({
         error,
         globalThis.navigator?.onLine !== false,
       );
+      if (!refused) console.error("Couldn't join the call:", error);
       const problem = refused?.message ?? text;
       if (back && refused?.passing !== false) {
         await again(problem);

@@ -78,6 +78,6 @@ export function explain(
     case "busy":
       return `${push} doesn't take it right now. Try again in a few minutes.`;
     case "refused":
-      return `${push} refused it. The reason is in the Switchboard's log.`;
+      return `${push} refused it. If it stays like this, ask whoever looks after your workspace: they can see the reason.`;
   }
 }

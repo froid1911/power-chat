@@ -8,6 +8,7 @@ import {
   leftOpen,
   type ListedBan,
 } from "../lib/bans.js";
+import { plainError } from "../lib/plain-error.js";
 import type { Member } from "../lib/server.js";
 import { Confirm } from "./settings-parts.js";
 import { GhostButton, inputClass } from "./ui.js";
@@ -162,7 +163,9 @@ function Effect({
     onAsked(null);
     api.banEffect(serverId, meId, member.id).then(
       (effect) => open && onAsked({ effect }),
-      (e: Error) => open && onAsked({ problem: e.message }),
+      (e: Error) =>
+        open &&
+        onAsked({ problem: plainError(e, "look up what a ban would do") }),
     );
     return () => {
       open = false;

@@ -326,7 +326,7 @@ it("says how large it is when it doesn't fit", async () => {
     as: "no",
     sizes: [],
     why: "3 KB is too large. The most here is 1 KB.",
-    help: "Whoever runs this server can allow more than 1 KB (POWER_CHAT_MAX_FILE_MB).",
+    help: "Whoever looks after your workspace can allow more than 1 KB.",
   });
 });
 

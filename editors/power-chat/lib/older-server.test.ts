@@ -65,7 +65,7 @@ it("doesn't know whether someone chose what to hear of: they aren't asked", asyn
 it("can't send a test, which is said in words", async () => {
   serve("powerChatPushTest", {});
   await expect(api.pushTest("s1", "https://push.example/1")).rejects.toThrow(
-    /^This Switchboard can't send a test yet/,
+    /^Test notifications aren't available here yet\.$/,
   );
 });
 

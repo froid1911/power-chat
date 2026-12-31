@@ -33,6 +33,7 @@ vi.mock("react", async (real) => {
     },
     useRef: (first: unknown) => kept.slots[slot({ current: first })],
     useEffect: () => undefined,
+    useMemo: (make: () => unknown) => make(),
     useSyncExternalStore: (
       subscribe: (redraw: () => void) => unknown,
       get: () => unknown,

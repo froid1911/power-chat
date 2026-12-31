@@ -73,7 +73,7 @@ describe("the people of a server", () => {
       at: "2026-12-21T12:00:00.000Z",
     });
     expect(find(CLEO, given)?.given?.by).toBe("Bob");
-    expect(find(DAN, given)?.given?.by).toBe("Switchboard");
+    expect(find(DAN, given)?.given?.by).toBe("your workspace");
     expect(find(ANN, given)?.given).toBeNull();
   });
 

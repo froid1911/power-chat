@@ -71,7 +71,7 @@ export function BotJobs(props: BotPageProps) {
     setHooks(hooks);
   }, [api, serverId, memberId, me.id, hasTriggers]);
   const loadFirst = useCallback(() => {
-    void run(load).then((ok) => setFailed(!ok));
+    void run(load, "load its jobs").then((ok) => setFailed(!ok));
   }, [run, load]);
   useEffect(loadFirst, [loadFirst]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -291,8 +291,8 @@ export function BotJobs(props: BotPageProps) {
       {hasTriggers && !offersTriggers && (
         <div className="mt-3">
           <Note>
-            This server doesn't check who is writing. So a bot can't start here
-            when a webhook writes.
+            Your workspace doesn't check who is writing. So a bot can't start
+            here when a webhook writes.
           </Note>
         </div>
       )}

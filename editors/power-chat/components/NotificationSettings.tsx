@@ -1,7 +1,14 @@
 /** The bell's dialog: notifications on this device, what to hear, and mutes. */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
 import { useClock24h } from "../lib/clock.js";
+import { plainError } from "../lib/plain-error.js";
 import { drivePathOf, muteLabel } from "../lib/push.js";
 import {
   pushAsk,
@@ -17,7 +24,7 @@ import {
   useSoundSettings,
 } from "../lib/use-sound.js";
 import { pushAttempts } from "../lib/push-attempts.js";
-import { arrivesWhen } from "../lib/push-problem.js";
+import { arrivesWhen, pushFailureBehind } from "../lib/push-problem.js";
 import { OPEN_ONLY } from "./NotificationAsk.js";
 import {
   PushBlocked,
@@ -69,6 +76,11 @@ export function NotificationSettings({
   onClose: () => void;
 }) {
   const { here, problem } = usePushHere(api, serverId, address);
+  const saidProblem = useMemo(
+    () =>
+      problem && plainError({ message: problem }, "renew your notifications"),
+    [problem],
+  );
   // `problem` can be the same words again: only this tells that a renewal has
   // ended, and what was behind it is known only then.
   useSyncExternalStore(pushAttempts.subscribe, pushAttempts.get);
@@ -148,9 +160,9 @@ export function NotificationSettings({
 
   const support = pushSupport();
   // What went wrong just now, or keeps them from arriving though they are on.
-  const wrong =
-    error ?? (isOn && problem ? pushErrorOf({ message: problem }) : null);
-  const failure = wrong?.failure ?? null;
+  const failure = error
+    ? error.failure
+    : pushFailureBehind(isOn ? problem : null, pushAttempts.get());
   const said = error && !error.failure && (
     <p role="alert" className="mt-3 text-[14px] text-[var(--pc-danger)]">
       {error.message}
@@ -227,7 +239,7 @@ export function NotificationSettings({
             role="alert"
             className="mt-1 text-[13.5px] leading-5 text-[var(--pc-danger)]"
           >
-            Nothing arrives here right now. {problem}
+            Nothing arrives here right now. {saidProblem}
           </p>
         )}
         {isOn && address && (

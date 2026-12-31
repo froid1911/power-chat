@@ -529,7 +529,7 @@ export const MessageItem = memo(function MessageItem({
         )}
         {message.failed && (
           <p role="alert" className="text-[12px] text-[var(--pc-danger)]">
-            Not sent: {message.reason}{" "}
+            Not sent. {message.reason}{" "}
             <UnsentAction onClick={() => actions.onRetry(message.id)}>
               Try again
             </UnsentAction>{" "}

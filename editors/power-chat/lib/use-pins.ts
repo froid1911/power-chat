@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import type { ChatMessage } from "./api.js";
 import { useChat, useChatEvents } from "./chat.js";
 import { createPinBook, type PinBook } from "./pins.js";
+import { plainError } from "./plain-error.js";
 
 /** The places someone was in lately, so that going back shows them at once. */
 const books = new Map<string, PinBook>();
@@ -77,7 +78,7 @@ export function usePins(
         .catch((error: Error) => {
           if (before) book.put(before);
           else book.drop(message.id);
-          notify(error.message);
+          notify(plainError(error, `${pinned ? "pin" : "unpin"} this message`));
         })
         // The server's word: somebody else may have pinned it first.
         .finally(() => void book.refresh());

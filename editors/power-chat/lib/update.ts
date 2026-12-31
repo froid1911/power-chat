@@ -278,7 +278,7 @@ function render(): void {
   more.style.cssText = "color:#b9afcd;font-size:13px";
   if (stuck) {
     title.textContent = "This Power Chat is out of date";
-    more.textContent = `It is version ${APP_VERSION}; the server has ${newer}. Loading the page again didn't bring the new one. Right after an update that can take a few minutes; if it stays, whoever runs this Connect has to update it.`;
+    more.textContent = `It is version ${APP_VERSION}, and ${newer} is out. Loading the page again didn't bring the new one. Right after an update that can take a few minutes; if it stays, ask whoever looks after your workspace to update it.`;
   } else {
     title.textContent = "A new version of Power Chat is here";
     more.textContent =

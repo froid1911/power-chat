@@ -21,7 +21,7 @@ it("reports the largest outgoing layer, level, round trip and loss", () => {
       ],
     ),
   ).toBe(
-    "Sending sound at 25%. Sending video at 1280 × 720. To the server and back: 50 ms. Lost on the way: 2%.",
+    "Sending sound at 25%. Sending video at 1280 × 720. There and back: 50 ms. Lost on the way: 2%.",
   );
 });
 it("plays four seconds back locally while the call is silent", async () => {

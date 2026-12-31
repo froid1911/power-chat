@@ -166,7 +166,9 @@ describe("a sound whose file couldn't be loaded", () => {
     };
     await press();
     const card = player.find((each) => nameOf(each) === "PlayCard")!;
-    expect(card.props.children).toBe("The file couldn't be loaded.");
+    expect(card.props.children).toBe(
+      "We couldn't load this file. Check your connection and try again.",
+    );
     api.fetchFile.mockResolvedValue(new Blob(["x"]));
     await press();
     expect(player.now().map(nameOf)).toEqual(["audio"]);

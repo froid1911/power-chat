@@ -22,6 +22,7 @@ import { replies } from "../lib/drafts.js";
 import { inCall } from "../lib/lazy-app.js";
 import { onPhone } from "../lib/on-phone.js";
 import { pageLoads } from "../lib/page-loads.js";
+import { plainError } from "../lib/plain-error.js";
 import { unsaved, useUnsaved } from "../lib/unsaved.js";
 import { voice } from "../lib/voice.js";
 import { useWide } from "../lib/wide.js";
@@ -320,7 +321,7 @@ function NameField({
       await onChoose(kind);
     } catch (e) {
       setPicked(picked);
-      setError((e as Error).message);
+      setError(plainError(e, "change your name"));
     } finally {
       setBusy(false);
     }
@@ -350,7 +351,7 @@ function NameField({
       ))}
       {error && (
         <p role="alert" className="mt-1 text-[13px] text-[var(--pc-danger)]">
-          Couldn't change it: {error}
+          {error}
         </p>
       )}
     </fieldset>
@@ -490,7 +491,7 @@ export function CreateChannelDialog({
         memberIds: isPrivate ? [...invited] : [],
       });
     } catch (err) {
-      setError((err as Error).message);
+      setError(plainError(err, "create this channel"));
       setBusy(false);
     }
   };

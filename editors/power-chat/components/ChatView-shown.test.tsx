@@ -232,7 +232,9 @@ it("takes back only the reaction that was refused, not what came meanwhile", asy
     } as ChatEvent);
   refuse(new Error("No."));
   await vi.advanceTimersByTimeAsync(0);
-  expect(notify).toHaveBeenCalledWith("No.");
+  expect(notify).toHaveBeenCalledWith(
+    "We couldn't save your reaction. Please try again.",
+  );
   expect(message()).toMatchObject({ content: "Hello", reactions: [theirs] });
   // And where nothing came, it is gone again.
   actions().onReact(message(), "🎉", true);
