@@ -172,12 +172,7 @@ export function ChatView({
   const label = talk ? channel.name : `#${channel.name}`;
   const { api, me, serverId, features, writer, works } = useChat();
   // Files for the next message, from the + button, a paste or a drop.
-  const uploads = useUploads(
-    serverId,
-    features,
-    notify,
-    new URL(api.graphqlBase).origin,
-  );
+  const uploads = useUploads(serverId, features, notify, api.graphqlBase);
   const filesOver = useFilesOverWindow();
   const outbox = useOutbox();
   const stick = useRef(true);

@@ -179,8 +179,8 @@ export function useUploads(
   serverId: string,
   features: ChatFeatures | null,
   onError: (message: string) => void,
-  /** The chat's Switchboard. */
-  origin: string,
+  /** An address on the chat's Switchboard. */
+  address: string,
 ) {
   const client = useAttachments();
   const [items, setItems] = useState<PendingUpload[]>([]);
@@ -249,7 +249,7 @@ export function useUploads(
           // Its client says so only in words ("Reservation create failed: 401").
           const signedOut = /failed: 401\b/.test((error as Error).message);
           if (!signedOut || controller.signal.aborted) throw error;
-          await send(await ownClient(origin));
+          await send(await ownClient(new URL(address).origin));
         }
         if (controller.signal.aborted) return;
         if (image && previewUrl && seedFileUrl(prepared.ref, previewUrl))
@@ -278,7 +278,7 @@ export function useUploads(
         });
       }
     },
-    [client, serverId, show, update, origin],
+    [client, serverId, show, update, address],
   );
 
   /** Makes a file ready and uploads it; what was being done for it stops. */
