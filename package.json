@@ -87,7 +87,7 @@
     "check-circular-imports": "bunx dpdm -T ./index.ts",
     "generate": "ph-cli generate",
     "connect": "ph-cli run connect",
-    "build": "ph-cli build",
+    "build": "ph-cli build && node scripts/lighter-style.ts",
     "build:computer": "bun scripts/build-computer.ts",
     "vetra": "ph-cli run vetra",
     "mcp": "ph-cli mcp"
