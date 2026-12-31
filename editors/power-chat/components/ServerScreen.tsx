@@ -834,7 +834,11 @@ export function ServerScreen({
   }
 
   const screen = (
-    <div className="contents" {...swipe}>
+    // On a phone a box of its own: a browser asks a page about a finger only
+    // where a listener's element lies, and `contents` lies nowhere. It then
+    // took each swipe for a scroll, whatever we said, and the next tap for the
+    // end of it: the list needed two taps to go.
+    <div className="flex min-w-0 flex-1 md:contents!" {...swipe}>
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
         ref={list}
