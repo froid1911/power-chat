@@ -22,6 +22,7 @@ import type { ReadingAlong } from "../service-bots/reading.js";
 import type { Hearing } from "../spoken/hearing.js";
 import type { Said } from "../spoken/todo.js";
 import { isHookMessageId } from "../webhook-author.js";
+import { takeRoom } from "./allowance.js";
 import { replyOf } from "./quoting.js";
 import { assertFits, type MessageStore } from "./storing.js";
 
@@ -135,6 +136,7 @@ export class Posting {
     const authorName = member?.name ?? shown?.name ?? args.authorName;
     const authorColor = member?.avatarColor ?? args.authorColor ?? null;
     assertFits(args.content, files.length > 0, ", or files");
+    takeRoom("posts", actor);
     // Before it is stored, so that nobody it is for can miss it from then on.
     const said: Said = {
       message: {

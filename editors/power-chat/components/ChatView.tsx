@@ -44,12 +44,13 @@ import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
 import { useFilesOverWindow } from "../lib/file-drag.js";
 import { forgetPlace, placeLeft, placeWatch } from "../lib/return-place.js";
-import { withReaction } from "../lib/reactions.js";
+import { createTaps, withReaction } from "../lib/reactions.js";
 import { TaskDeskContext, useTaskDesk } from "../lib/task-desk.js";
 import { useTicking } from "../lib/ticking.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { replies } from "../lib/drafts.js";
 import { useUploads } from "../lib/uploads.js";
+import { MAY_BE_MISSING, useIndexStopped } from "../lib/use-index-stopped.js";
 import { usePins } from "../lib/use-pins.js";
 import { newestShown, type OnScreen } from "../lib/use-read-marks.js";
 import {
@@ -102,6 +103,8 @@ import { Shield } from "./Shield.js";
 import { TaskAsks } from "./TaskAsks.js";
 
 const GROUP_MS = 7 * 60_000;
+/** Reactions that the server hasn't answered yet. */
+const tapped = createTaps();
 
 export function ChatView({
   state,
@@ -685,14 +688,21 @@ export function ChatView({
         if (add) rememberEmoji(emoji);
         // Show it at once; the server's answer replaces it, a refusal undoes it.
         replace(withReaction(message, emoji, me.id, add));
+        const answered = tapped(message.id, emoji, add);
         const place = message.reactions.findIndex((r) => r.emoji === emoji);
         api
           .react(serverId, message.id, emoji, me.id, add)
-          .then(replace)
+          .then((stored) => {
+            answered(true);
+            replace(stored);
+          })
           .catch((e: Error) => {
+            const isThere = answered(false);
             // Only the reaction: the message may have changed meanwhile.
             change(message.id, (now) =>
-              withReaction(now, emoji, me.id, !add, place),
+              isThere === null
+                ? now
+                : withReaction(now, emoji, me.id, isThere, place),
             );
             notify(plainError(e, "save your reaction"));
           });
@@ -1360,6 +1370,16 @@ export function SkeletonRows({ count = 3 }: { count?: number }) {
 
 /** Stored messages the server can't list yet, as after an update. */
 function CatchingUpNote() {
+  if (useIndexStopped()) {
+    return (
+      <p
+        role="status"
+        className="mx-4 mb-2 shrink-0 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-3 py-2 text-[13px] text-[var(--pc-text)] max-md:mx-2!"
+      >
+        {MAY_BE_MISSING}
+      </p>
+    );
+  }
   return (
     <p
       role="status"

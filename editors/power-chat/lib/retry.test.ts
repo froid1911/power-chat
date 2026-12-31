@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ChatApiError, type ChatMessage } from "./api.js";
-import { catchUp, keepTrying } from "./retry.js";
+import { ChatApiError, type ChatMessage, TooMuchAtOnce } from "./api.js";
+import { catchUp, keepTrying, whenThereIsRoom } from "./retry.js";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -57,6 +57,38 @@ it("tries at once as well when the connection came back during a try", async () 
   await vi.advanceTimersByTimeAsync(10_000);
   expect(job).toHaveBeenCalledTimes(before + 1);
   attempt.stop();
+});
+
+it("waits as long as the server says where it was a lot at once", async () => {
+  const job = vi.fn<() => Promise<string>>(() =>
+    Promise.reject(new TooMuchAtOnce("Later", "ANY", 7_000)),
+  );
+  const onFailure = vi.fn();
+  const onHeld = vi.fn();
+  const attempt = keepTrying(job, onFailure, onHeld);
+  // Not a refusal, however often it says so.
+  await vi.advanceTimersByTimeAsync(7_000 * 5);
+  expect(job).toHaveBeenCalledTimes(6);
+  expect(onHeld).toHaveBeenCalledTimes(6);
+  expect(onFailure).not.toHaveBeenCalled();
+  job.mockResolvedValue("sent");
+  await vi.advanceTimersByTimeAsync(6_999);
+  expect(job).toHaveBeenCalledTimes(6);
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(attempt.done).resolves.toBe("sent");
+});
+
+it("does what someone waits for once there is room, and nothing else twice", async () => {
+  const job = vi.fn<() => Promise<string>>();
+  job.mockRejectedValueOnce(new TooMuchAtOnce("Later", "ANY", 500));
+  job.mockResolvedValue("sent");
+  const done = whenThereIsRoom(job);
+  await vi.advanceTimersByTimeAsync(500);
+  await expect(done).resolves.toBe("sent");
+  expect(job).toHaveBeenCalledTimes(2);
+  job.mockRejectedValue(new ChatApiError("No", "FORBIDDEN"));
+  await expect(whenThereIsRoom(job)).rejects.toThrow("No");
+  expect(job).toHaveBeenCalledTimes(3);
 });
 
 it("gives up on a refusal, but not on the first: sign-in may still be starting", async () => {

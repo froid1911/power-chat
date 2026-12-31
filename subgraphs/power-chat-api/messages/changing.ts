@@ -12,6 +12,7 @@ import type { LinkPreviews } from "../links/link-previews.js";
 import { atLeast, can, channelLevel } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
 import { isEmoji } from "../voice.js";
+import { takeRoom } from "./allowance.js";
 import type { Finding } from "./finding.js";
 import type { Pinning } from "./pinning.js";
 import { assertFits, type MessageStore } from "./storing.js";
@@ -79,6 +80,7 @@ export class MessageChanges {
       actor,
     );
     assertFits(args.content, message.attachments.length > 0);
+    takeRoom("changes", actor);
     return this.deps.messages.applyToMessage(
       request.clients,
       message,
@@ -125,6 +127,7 @@ export class MessageChanges {
     ) {
       throw new ForbiddenError("to delete this message");
     }
+    takeRoom("changes", actor);
     const deleted = await this.deps.messages.applyToMessage(
       request.clients,
       message,
@@ -198,6 +201,7 @@ export class MessageChanges {
     ) {
       return message;
     }
+    takeRoom("reactions", actor);
     const input = {
       messageId: message.id,
       emoji: args.emoji,

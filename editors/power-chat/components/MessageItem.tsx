@@ -527,6 +527,11 @@ export const MessageItem = memo(function MessageItem({
             </UnsentAction>
           </p>
         )}
+        {message.held && !message.waiting && (
+          <p className="text-[12px] text-[var(--pc-text-2)]">
+            That was a lot at once. Your messages will be sent in a moment.
+          </p>
+        )}
         {message.failed && (
           <p role="alert" className="text-[12px] text-[var(--pc-danger)]">
             Not sent. {message.reason}{" "}

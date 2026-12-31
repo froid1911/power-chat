@@ -31,6 +31,13 @@ export const messageEntries = (schema: Schema): Entries => [
       subgraph.history.page(request, args),
   }),
 
+  schema.query("powerChatIndexStopped", {
+    description:
+      "Whether the list that messages are read from has stopped taking new ones, so that some may not show until somebody looks into it. Asked while a page says that it is catching up. Nothing is lost.",
+    type: ph.Boolean({ required: true }),
+    resolve: ({ subgraph }) => subgraph.tables.catchingUp.hasStopped(),
+  }),
+
   schema.query("powerChatAround", {
     description: "The messages around one message, to jump to it.",
     args: {

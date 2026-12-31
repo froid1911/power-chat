@@ -6,6 +6,7 @@ import { indexWords } from "./migrations.js";
 import { patiently } from "./patience.js";
 import { MessageIndex } from "./processor.js";
 import type { DB } from "./schema.js";
+import { indexFailed } from "./trouble.js";
 
 // Bump only when existing documents must be indexed again, after additive migrations.
 const INDEX_VERSION = 1;
@@ -46,9 +47,10 @@ export class RecoveringMessageIndex extends MessageIndex {
       console.error("[power-chat] search stays slow until a restart:", error),
     );
     this.recovery = patiently(() => this.catchUp());
-    this.recovery.catch((error) =>
-      console.error("[power-chat] message index recovery failed:", error),
-    );
+    this.recovery.catch((error) => {
+      console.error("[power-chat] message index recovery failed:", error);
+      indexFailed(error);
+    });
   }
 
   // The host serializes deliveries. Let one document's recovery at a time
@@ -141,7 +143,17 @@ export class RecoveringMessageIndex extends MessageIndex {
     );
   }
 
-  override onOperations(operations: OperationWithContext[]) {
+  override async onOperations(operations: OperationWithContext[]) {
+    try {
+      await this.take(operations);
+    } catch (error) {
+      // The host gives it nothing more after this, until it is retried.
+      indexFailed(error);
+      throw error;
+    }
+  }
+
+  private take(operations: OperationWithContext[]) {
     return this.enqueue(() =>
       patiently(async () => {
         const heads = new Map<string, number>();

@@ -50,7 +50,10 @@ it("searches again for the same words, in a channel and a conversation", () => {
 });
 
 it("forwards under the id that the dialog keeps for a second try", () => {
-  expect(SERVER).toContain("id: idFor(targetChannelId, content),");
+  // Made once, before the first try: the app may try again by itself.
+  expect(SERVER).toMatch(
+    /const id = idFor\(targetChannelId, content\);\s*await whenThereIsRoom\(\(\) =>\s*api\.post\(\{[^}]*\bid,/,
+  );
 });
 
 it("counts on ☰ what the list has, without what the list shows as open", () => {

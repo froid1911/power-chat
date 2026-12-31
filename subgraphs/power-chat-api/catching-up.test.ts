@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
+import { indexFailed } from "../../processors/message-index/trouble.js";
 import { cache } from "./core/cache.js";
 import type { MessageDto } from "./core/types.js";
 import {
@@ -12,6 +13,7 @@ import {
   GRACE_MS,
   KEEP_MS,
   setUpCatchingUp,
+  STOPPED_MS,
 } from "./catching-up.js";
 
 const START = Date.parse("2026-12-23T13:00:00.000Z");
@@ -60,13 +62,30 @@ async function setUp({ withIndex = true } = {}) {
         created_at: new Date(clock.now).toISOString(),
       })
       .execute();
+  /** The index took so much of a bucket, whatever it made of it. */
+  const reach = (revision: number, documentId = "b1") =>
+    store
+      .insertInto("index_progress")
+      .values({ document_id: documentId, index_version: 1, revision })
+      .onConflict((oc) => oc.column("document_id").doUpdateSet({ revision }))
+      .execute();
   const rows = () => own.selectFrom("late").selectAll().execute();
   const api = start();
   const wait = async (ms: number, of = api) => {
     clock.now += ms;
     await of.check();
   };
-  return { api, start, index, indexConversation, rows, wait, clock };
+  return {
+    api,
+    start,
+    index,
+    indexConversation,
+    reach,
+    rows,
+    wait,
+    clock,
+    own,
+  };
 }
 
 const message = (id: string, channelId = "c1") => ({
@@ -154,13 +173,30 @@ describe("catching up", () => {
     expect(await api.inConversationsOf("0xbob")).toBe(false);
   });
 
-  it("gives up after a while, so it can't stay for good", async () => {
-    const { api, rows, wait } = await setUp();
+  it("gives up a message once the index went on for long without it", async () => {
+    const { api, reach, rows, wait } = await setUp();
+    await reach(1);
     api.stored(message("m1"));
     await wait(GRACE_MS);
+    await reach(2);
     await wait(KEEP_MS + 1);
     expect(await api.inChannel("c1")).toBe(false);
     expect(await rows()).toEqual([]);
+  });
+
+  it("doesn't wait for a message that the index has left out", async () => {
+    const { api, reach, rows, wait } = await setUp();
+    const at = { documentId: "b1", position: 4 };
+    api.stored({ ...message("m1"), at });
+    api.stored({ ...message("m2"), at: { ...at, position: 5 } });
+    await reach(4);
+    await wait(GRACE_MS);
+    expect((await rows()).map(({ id }) => id)).toEqual(["m1", "m2"]);
+    await reach(5);
+    expect(await api.inChannel("c1")).toBe(true);
+    expect((await rows()).map(({ id }) => id)).toEqual(["m2"]);
+    await reach(6);
+    expect(await api.inChannel("c1")).toBe(false);
   });
 
   it("counts an index that isn't there yet as behind", async () => {
@@ -196,5 +232,97 @@ describe("catching up", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     expect(vi.getTimerCount()).toBe(0);
     api.stop();
+  });
+});
+
+describe("an index that has stopped", () => {
+  const quiet = () => {
+    const error = vi.spyOn(console, "error").mockReturnValue();
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    return { error, warn };
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is still behind the next day, and its messages are still given", async () => {
+    quiet();
+    const { api, reach, wait } = await setUp();
+    await reach(1);
+    cache().recent.set("m1", { id: "m1" } as MessageDto);
+    api.stored(message("m1"));
+    await wait(GRACE_MS);
+    await wait(24 * 3_600_000);
+    expect(await api.inChannel("c1")).toBe(true);
+    expect((await api.unlisted()).map(({ id }) => id)).toEqual(["m1"]);
+    cache().recent.delete("m1");
+  });
+
+  it("is known a quarter of an hour after anything moved in it, and until it does again", async () => {
+    quiet();
+    const { api, index, reach, wait } = await setUp();
+    await reach(1);
+    // Nobody writes: then nothing moves either.
+    await wait(STOPPED_MS * 4);
+    expect(await api.hasStopped()).toBe(false);
+    api.stored(message("m1"));
+    await wait(GRACE_MS);
+    await wait(STOPPED_MS - GRACE_MS - 1);
+    expect(await api.hasStopped()).toBe(false);
+    // Slow, but it goes on.
+    await reach(2);
+    expect(await api.hasStopped()).toBe(false);
+    await wait(STOPPED_MS - 1);
+    expect(await api.hasStopped()).toBe(false);
+    await wait(1);
+    expect(await api.hasStopped()).toBe(true);
+    await index("m1");
+    expect(await api.hasStopped()).toBe(false);
+    expect(await api.inChannel("c1")).toBe(false);
+  });
+
+  it("gets its time again after a restart", async () => {
+    quiet();
+    const { api, start, wait } = await setUp({ withIndex: false });
+    api.stored(message("m1"));
+    await wait(GRACE_MS);
+    await wait(STOPPED_MS);
+    expect(await api.hasStopped()).toBe(true);
+    const next = start();
+    expect(await next.hasStopped()).toBe(false);
+    expect(await next.inChannel("c1")).toBe(true);
+    await wait(STOPPED_MS, next);
+    expect(await next.hasStopped()).toBe(true);
+  });
+
+  it("is in the log once, with the cause, and once more when it goes on", async () => {
+    const { error, warn } = quiet();
+    const { api, index, wait } = await setUp();
+    indexFailed(new Error("the disk is full"));
+    api.stored(message("m1"));
+    await wait(GRACE_MS);
+    await wait(STOPPED_MS);
+    for (let asked = 0; asked < 5; asked++) await api.hasStopped();
+    // Someone writes, and nobody asks.
+    api.stored(message("m2"));
+    await wait(GRACE_MS);
+    expect(error).toHaveBeenCalledOnce();
+    expect(error.mock.calls[0][0]).toContain("the disk is full");
+    expect(warn).not.toHaveBeenCalled();
+    for (const id of ["m1", "m2"]) await index(id);
+    for (let asked = 0; asked < 5; asked++) await api.hasStopped();
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("isn't taken for one that goes on while the database doesn't answer", async () => {
+    const { warn } = quiet();
+    const { api, wait, own } = await setUp();
+    api.stored(message("m1"));
+    await wait(GRACE_MS);
+    await wait(STOPPED_MS);
+    expect(await api.hasStopped()).toBe(true);
+    vi.spyOn(own, "selectFrom").mockImplementation(() => {
+      throw new Error("down");
+    });
+    expect(await api.hasStopped()).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
   });
 });

@@ -57,6 +57,8 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
     Object.values(boxes).flatMap((entries) => entries.map((e) => e.message.id)),
   );
   const waiting = new Set<string>();
+  /** Writers with more than the server takes at once. */
+  const held = new Set<string>();
   const listeners = new Set<() => void>();
   const lines = new Map<string, Line>();
   let shown = new Map<string, Unsent[]>();
@@ -120,6 +122,8 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
     let stopped = false;
     let current: { id: string; attempt: Attempt<ChatMessage> } | null = null;
     let later: ReturnType<typeof setTimeout> | undefined;
+    /** How often the server had no room, since all was sent. */
+    let holds = 0;
 
     const pump = () => {
       if (stopped || current) return;
@@ -128,6 +132,8 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
       const others = (e: Entry) => e.at + OTHER_TAB_MS - Date.now();
       const next = open.find((e) => mine.has(e.message.id) || others(e) <= 0);
       if (!next) {
+        holds = 0;
+        if (held.delete(writer)) tell();
         if (open.length > 0) later = setTimeout(pump, others(open[0]));
         return;
       }
@@ -137,6 +143,14 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
         () => {
           if (stopped || waiting.has(id)) return;
           waiting.add(id);
+          tell();
+        },
+        () => {
+          // The connection is there again. The first time is over in a second.
+          const isBack = waiting.delete(id);
+          const isNews = ++holds > 1 && !held.has(writer);
+          if (stopped || (!isBack && !isNews)) return;
+          if (isNews) held.add(writer);
           tell();
         },
       );
@@ -169,6 +183,7 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
       stop: () => {
         stopped = true;
         clearTimeout(later);
+        held.delete(writer);
         current?.attempt.stop();
         current = null;
         if (lines.get(writer) === line) lines.delete(writer);
@@ -186,11 +201,17 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
       if (entries.length === 0) return NONE;
       let list = shown.get(writer);
       if (!list) {
+        // Said once in each channel, below what isn't sent there.
+        const last = new Map<string, string>();
+        for (const { message, reason } of held.has(writer) ? entries : []) {
+          if (reason === undefined) last.set(message.channelId, message.id);
+        }
         list = entries.map(({ message, reason }) => ({
           ...message,
           pending: reason === undefined,
           failed: reason !== undefined,
           waiting: waiting.has(message.id),
+          held: last.get(message.channelId) === message.id,
           reason,
         }));
         shown.set(writer, list);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ChatApiError, type ChatMessage } from "./api.js";
+import { ChatApiError, type ChatMessage, TooMuchAtOnce } from "./api.js";
 import { createOutbox } from "./outbox.js";
 
 let stored: Map<string, string>;
@@ -221,4 +221,85 @@ it("keeps what another tab wrote after the storage was full for a while", async 
   two.discard("me", "b");
   one.sync();
   expect(one.list("me").map((m) => m.id)).toEqual(["c"]);
+});
+
+/** A server that takes so many at once, and then one a second. */
+const limited = (most: number, refuse: (waitMs: number) => Error) => {
+  let room = most;
+  let at = Date.now();
+  const stored: string[] = [];
+  const post = (m: ChatMessage) => {
+    room = Math.min(most, room + (Date.now() - at) / 1_000);
+    at = Date.now();
+    if (room < 1) return Promise.reject(refuse((1 - room) * 1_000));
+    room--;
+    stored.push(m.id);
+    return accepted(m);
+  };
+  return { post, stored };
+};
+const WORDS = "That was a lot at once. Try again in a moment.";
+const many = Array.from({ length: 20 }, (_, n) => `m${n}`);
+
+it("holds back what is too much at once, says so once, and sends it all in order", async () => {
+  const outbox = createOutbox(storage);
+  const server = limited(5, (ms) => new TooMuchAtOnce(WORDS, "ANY", ms));
+  outbox.connect("me", server.post, () => {});
+  for (const id of many) outbox.add("me", message(id));
+  outbox.add("me", message("elsewhere", "c2"));
+  const seen = new Set<string>();
+  for (let s = 0; s < 20; s++) {
+    await vi.advanceTimersByTimeAsync(900);
+    const list = outbox.list("me");
+    expect(list.some((m) => m.failed || m.waiting)).toBe(false);
+    expect(list.every((m) => m.pending)).toBe(true);
+    // Below the last one of each channel, and it stays there.
+    const held = list.filter((m) => m.held).map((m) => m.id);
+    seen.add(held.join());
+  }
+  expect([...seen]).toEqual(["", "m19,elsewhere", "elsewhere"]);
+  expect(server.stored).toEqual([...many, "elsewhere"]);
+  expect(outbox.list("me")).toEqual([]);
+});
+
+it("says nothing when it is over in a second", async () => {
+  const outbox = createOutbox(storage);
+  const server = limited(1, (ms) => new TooMuchAtOnce(WORDS, "ANY", ms));
+  outbox.connect("me", server.post, () => {});
+  outbox.add("me", message("a"));
+  outbox.add("me", message("b"));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(outbox.list("me")).toMatchObject([{ id: "b", held: false }]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(server.stored).toEqual(["a", "b"]);
+});
+
+it("no longer says that the connection is gone once it is only too much", async () => {
+  const outbox = createOutbox(storage);
+  const post = vi.fn<(m: ChatMessage) => Promise<ChatMessage>>(offline);
+  outbox.connect("me", post, () => {});
+  outbox.add("me", message("a"));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(outbox.list("me")[0].waiting).toBe(true);
+  post.mockImplementation(() =>
+    Promise.reject(new TooMuchAtOnce(WORDS, "ANY", 5_000)),
+  );
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(outbox.list("me")[0]).toMatchObject({ waiting: false, pending: true });
+});
+
+it("sends it all in order also in an app that doesn't know of the limit", async () => {
+  const outbox = createOutbox(storage);
+  // What such an app sees of the answer: see messages/allowance.ts.
+  const server = limited(
+    5,
+    () => new ChatApiError(WORDS, "INTERNAL_SERVER_ERROR"),
+  );
+  outbox.connect("me", server.post, () => {});
+  for (const id of many) outbox.add("me", message(id));
+  for (let s = 0; s < 40; s++) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(outbox.list("me").some((m) => m.failed)).toBe(false);
+  }
+  expect(server.stored).toEqual(many);
 });

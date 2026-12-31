@@ -7,6 +7,7 @@
 import { ActiveWindows, BACKGROUND_SILENCE_MS } from "../active.js";
 import type { CallBudget, GifDto } from "../attachments.js";
 import type { Call } from "../calls.js";
+import type { Allowance } from "../messages/allowance.js";
 import { type Presence, PresenceBook } from "../presence.js";
 import type { ScanResult } from "../scan.js";
 import { ToldBook } from "../told.js";
@@ -47,6 +48,8 @@ export type ChatCache = {
   previewChanges?: Pace;
   /** Messages pinned or unpinned, by who did it. */
   pinChanges?: Pace;
+  /** How much each person wrote lately, by kind. */
+  allowances?: { [what: string]: Allowance | undefined };
   /** Documents found in the archive drive. */
   archived?: Set<string>;
   /** Servers and conversations as the live events of everyone see them. */

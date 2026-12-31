@@ -348,6 +348,8 @@ export type ChatMessage = {
   failed?: boolean;
   /** Not sent so far, and tried again by itself; see outbox.ts. */
   waiting?: boolean;
+  /** The last of many at once, which go out little by little. */
+  held?: boolean;
   /** Why the server refused it. */
   reason?: string;
 };
@@ -1098,6 +1100,18 @@ export class ChatApiError extends Error {
   }
 }
 
+/** The server takes it, only not yet: it was a lot at once. */
+export class TooMuchAtOnce extends ChatApiError {
+  constructor(
+    message: string,
+    code: string | undefined,
+    /** How long until there is room again. */
+    readonly waitMs: number,
+  ) {
+    super(message, code);
+  }
+}
+
 /**
  * Request headers with the signed-in Renown user's token, as Connect's own
  * client sends it, so a Switchboard with auth on knows who is chatting.
@@ -1170,8 +1184,14 @@ const unknownIn = (error: unknown): string | null =>
 
 type Answer<T> = {
   data?: T;
-  errors?: Array<{ message: string; extensions?: { code?: string } }>;
+  errors?: Array<{
+    message: string;
+    extensions?: { code?: string; retryAfterMs?: unknown };
+  }>;
 };
+
+/** Longer than this nobody waits without asking again. */
+const LONGEST_WAIT_MS = 60_000;
 
 /** What a Switchboard's schema has in a type; asked again after a reload. */
 const fieldsAt = new Map<string, Promise<ReadonlySet<string> | null>>();
@@ -1298,8 +1318,13 @@ export class ChatApi {
     if (!json) throw unreachable(status);
     loginWatch.accepted();
     if (json.errors?.length) {
+      const { retryAfterMs: wait } = json.errors[0].extensions ?? {};
       const first = json.errors[0];
       const code = first.extensions?.code;
+      if (typeof wait === "number" && wait > 0) {
+        const waitMs = Math.min(wait, LONGEST_WAIT_MS);
+        throw new TooMuchAtOnce(first.message, code, waitMs);
+      }
       refusals.tell(code, variables);
       throw new ChatApiError(refusalOf(first.message, code), code);
     }
@@ -2095,6 +2120,14 @@ export class ChatApi {
       { viewerId: this.viewerId },
     );
     return data.powerChatConversationsCatchingUp;
+  }
+
+  /** Whether new messages may stay out of the list for good; see `catchingUp`. */
+  async indexStopped(): Promise<boolean> {
+    const data = await this.call<{ powerChatIndexStopped: boolean }>(
+      `{ powerChatIndexStopped }`,
+    );
+    return data.powerChatIndexStopped;
   }
 
   /** When a server said that it doesn't know whom a call reached. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "./api.js";
-import { withReaction } from "./reactions.js";
+import { createTaps, withReaction } from "./reactions.js";
 
 const message = {
   id: "m1",
@@ -34,5 +34,30 @@ describe("withReaction", () => {
     expect(withReaction(message, "🔥", "ana", true)).toBe(message);
     expect(withReaction(message, "🔥", "me", false)).toBe(message);
     expect(withReaction(message, "👀", "me", false)).toBe(message);
+  });
+});
+
+describe("a tap that the server hasn't answered", () => {
+  it("leaves what is there once it is refused", () => {
+    const tapped = createTaps();
+    expect(tapped("m1", "🚀", true)(false)).toBe(false);
+    expect(tapped("m1", "🚀", false)(false)).toBe(true);
+    expect(tapped("m1", "🚀", true)(true)).toBe(true);
+  });
+
+  it("isn't the opposite of the last one where two are refused", () => {
+    const tapped = createTaps();
+    const put = tapped("m1", "🚀", true);
+    const other = tapped("m1", "🔥", true);
+    const takeBack = tapped("m1", "🚀", false);
+    // The other answer says what is there.
+    expect(put(false)).toBeNull();
+    expect(takeBack(false)).toBe(false);
+    expect(other(true)).toBe(true);
+
+    const first = tapped("m1", "🚀", true);
+    const second = tapped("m1", "🚀", false);
+    expect(first(true)).toBeNull();
+    expect(second(false)).toBe(true);
   });
 });

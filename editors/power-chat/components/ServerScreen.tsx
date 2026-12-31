@@ -28,6 +28,7 @@ import {
   writerOf,
 } from "../lib/chat.js";
 import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
+import { whenThereIsRoom } from "../lib/retry.js";
 import { backOf, useBack } from "../lib/back.js";
 import { isCallNote } from "../lib/call-note.js";
 import { type CallPlace, calls, isIn, useCalls } from "../lib/calls.js";
@@ -1102,16 +1103,19 @@ export function ServerScreen({
               targetChannelId = id;
               void talkStore.refresh(api);
             }
-            await api.post({
-              serverId: targetServerId,
-              channelId: targetChannelId,
-              content,
-              authorId: me.id,
-              authorName: me.name,
-              authorColor: me.color,
-              id: idFor(targetChannelId, content),
-              attachments,
-            });
+            const id = idFor(targetChannelId, content);
+            await whenThereIsRoom(() =>
+              api.post({
+                serverId: targetServerId,
+                channelId: targetChannelId,
+                content,
+                authorId: me.id,
+                authorName: me.name,
+                authorColor: me.color,
+                id,
+                attachments,
+              }),
+            );
             toast(`Forwarded to ${target.label}`, true);
           }}
         />
