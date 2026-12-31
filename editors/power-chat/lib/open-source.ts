@@ -284,8 +284,8 @@ export async function bringSource(
   if (!hasNoDocument(source) && !(await arrives(source, NEW_DRIVE_MS)))
     return {
       problem: servedDrive(driveId)
-        ? `${app} is in your Connect now, but this document isn't in it. It may have been deleted.`
-        : `${app} is in your Connect now, but this document is still on its way. Try again in a moment.`,
+        ? `${app} is in your Connect now, but we couldn't find this in it. It may have been deleted.`
+        : `${app} is in your Connect now, but this is still on its way. Try again in a moment.`,
     };
   // Until Connect knows its name, it corrects the address, and drops what is
   // after the `#`.

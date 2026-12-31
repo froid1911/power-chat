@@ -50,7 +50,7 @@ const load = () => import("./open-source.js");
 const SERVER = "https://other.example/graphql";
 const APP = "Tasks";
 const GONE =
-  "Tasks is in your Connect now, but this document isn't in it. It may have been deleted.";
+  "Tasks is in your Connect now, but we couldn't find this in it. It may have been deleted.";
 const URL_OF_IT = "https://other.example/d/d1";
 const NOTE = { driveId: `d1`, documentId: `n1`, kind: null };
 const LISTED = { id: `n1`, kind: `file`, parentFolder: `f1` };

@@ -78,7 +78,7 @@ export class Files {
     const client = serverAttachments();
     if (!client) {
       return Response.json(
-        { error: "This Switchboard doesn't serve files." },
+        { error: "Files aren't available here yet." },
         { status: 503 },
       );
     }

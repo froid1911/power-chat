@@ -146,7 +146,7 @@ export function routeLine(
     way === null
       ? "This browser can't switch between them."
       : `Switched by ${way === "microphone" ? "the microphone" : "the sound output"}.`;
-  return `Speakers: ${names("audiooutput")}. Microphones: ${names("audioinput")}. ${how}${failed ? ` The last switch failed: ${failed}.` : ""}`;
+  return `Speakers: ${names("audiooutput")}. Microphones: ${names("audioinput")}. ${how}${failed ? " The last switch didn't work." : ""}`;
 }
 
 /** How long the browser may take before the sound goes on as before. */

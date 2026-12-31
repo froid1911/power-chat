@@ -121,7 +121,9 @@ export async function setUpWorkflow(
   try {
     await getFullReactorClient()?.read.getDocumentModelModule(WORKFLOW);
   } catch {
-    throw new Error("Workflows aren't turned on in this Connect.");
+    throw new Error(
+      "Workflows aren't available here yet. Ask whoever looks after your workspace.",
+    );
   }
   const connectionId = await create(driveId, CONNECTION_NAME, CONNECTION);
   await apply(connectionId, connectionSteps(new Date().toISOString()));

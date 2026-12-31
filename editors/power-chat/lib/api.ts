@@ -1135,11 +1135,19 @@ const PERMISSION_NAMES: Record<string, string> = {
   MANAGE_ROLES: "Manage roles",
   MANAGE_MESSAGES: "Manage messages",
 };
+/** What somebody else deleted meanwhile; its own words have only an id. */
+const DELETED: Record<string, string> = {
+  MISSING_CHANNEL: "This channel isn't there any more.",
+  MISSING_CATEGORY: "This category isn't there any more.",
+  MISSING_ROLE: "This role isn't there any more.",
+  MISSING_MEMBER: "This person isn't in the chat any more.",
+};
 /**
  * "Forbidden: insufficient permissions to post in this channel" reads better
  * as "You don't have permission to post in this channel."
  */
-function refusalOf(message: string): string {
+function refusalOf(message: string, code?: string): string {
+  if (code !== "FORBIDDEN") return DELETED[code ?? ""] ?? message;
   const why = /^Forbidden: insufficient permissions (.+?)\.?$/i.exec(message);
   if (!why) return message;
   const missing = /^without the (\w+) permission$/.exec(why[1])?.[1];
@@ -1294,9 +1302,7 @@ export class ChatApi {
       const first = json.errors[0];
       const code = first.extensions?.code;
       refusals.tell(code, variables);
-      const message =
-        code === "FORBIDDEN" ? refusalOf(first.message) : first.message;
-      throw new ChatApiError(message, code);
+      throw new ChatApiError(refusalOf(first.message, code), code);
     }
     if (!json.data) throw new ChatApiError(`No data in the answer (${status})`);
     return json.data;

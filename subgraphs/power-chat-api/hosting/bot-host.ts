@@ -213,7 +213,7 @@ export class BotHost {
       },
       store: async (serverId, { fileName, mimeType, bytes, width, height }) => {
         const client = serverAttachments();
-        if (!client) throw new Error("This Switchboard doesn't take files");
+        if (!client) throw new Error("Files aren't available here yet");
         const file = new Blob([new Uint8Array(bytes)], { type: mimeType });
         const preprocessed = await client.preprocess(file, {
           fileName,
@@ -288,7 +288,7 @@ export class BotHost {
       },
       bytesOfStored: async (documentId, { ref }) => {
         const client = serverAttachments();
-        if (!client) throw new Error("This Switchboard doesn't take files");
+        if (!client) throw new Error("Files aren't available here yet");
         const { blob } = await client.downloadBlob({
           documentId,
           ref: ref as `attachment://v${number}:${string}`,

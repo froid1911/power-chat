@@ -408,7 +408,7 @@ describe("a call", () => {
     expect(FakeRoom.all).toHaveLength(6);
     expect(voice.get()).toMatchObject({
       phase: "failed",
-      problem: "The call can't be reached. Try again in a moment.",
+      problem: "We couldn't connect you to the call. Try again in a moment.",
     });
     expect([beats, sound.mock.calls]).toEqual([[], []]);
   });
@@ -430,7 +430,7 @@ describe("a call", () => {
     expect(voice.get()).toMatchObject({
       phase: "failed",
       problem:
-        "You weren't let into the call. If it stays like this, ask whoever looks after your workspace.",
+        "We couldn't let you into the call. If it stays like this, ask whoever looks after your workspace.",
     });
   });
 
@@ -828,9 +828,7 @@ describe("where a phone plays the call", () => {
       micHeld: false,
       routeProblem: "The sound couldn't be switched. It plays as before.",
     });
-    expect(await voice.routeReport()).toMatch(
-      /last switch failed: NotReadableError: no/,
-    );
+    expect(await voice.routeReport()).toMatch(/The last switch didn't work\./);
   });
 
   it("doesn't get stuck when the muted microphone can't be opened there", async () => {
@@ -1584,7 +1582,7 @@ describe("a call that is ended", () => {
     void voice.join(target());
     await vi.advanceTimersByTimeAsync(60_000);
     connect.mockRestore();
-    expect(voice.get().problem).toMatch(/^The call can't be reached/);
+    expect(voice.get().problem).toMatch(/^We couldn't connect you to the call/);
   });
 });
 

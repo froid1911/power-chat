@@ -508,8 +508,8 @@ export function explainPushFailure(
   if (has(failure, /runs without its push worker/i)) {
     return advice(
       "no-worker",
-      "This Connect can't send notifications",
-      "It runs without offline support, which notifications need. Nothing is wrong on your device. Whoever looks after your workspace can switch it on.",
+      "Notifications aren't available here yet",
+      "Connect runs without offline support here, which notifications need. Nothing is wrong on your device. Whoever looks after your workspace can switch it on.",
       { retry: false },
     );
   }

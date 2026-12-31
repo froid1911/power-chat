@@ -64,7 +64,7 @@ export function MeetingsSettings({
     void run(async () => {
       if (!workflows) {
         throw new Error(
-          "This Connect doesn't have the Workflows drive. Add it, then try again.",
+          "The Workflows drive isn't in your Connect. Add it, then try again.",
         );
       }
       const workflowId = await setUpWorkflow(

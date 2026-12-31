@@ -666,6 +666,7 @@ export function createVoice({
     chosen = null;
     const { name, message } = (why ?? {}) as Partial<Error>;
     routeError = typeof why === "string" ? why : `${name}: ${message}`;
+    console.warn("[power-chat] switching the sound failed:", why);
     set({
       routeProblem: "The sound couldn't be switched. It plays as before.",
     });

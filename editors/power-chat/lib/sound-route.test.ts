@@ -141,7 +141,7 @@ describe("a choice", () => {
 
 it("says in the settings what the phone offers and how it is switched", () => {
   expect(routeLine("microphone", ANDROID, "NotReadableError: no")).toBe(
-    "Speakers: Default. Microphones: Default, Speakerphone, Headset earpiece. Switched by the microphone. The last switch failed: NotReadableError: no.",
+    "Speakers: Default. Microphones: Default, Speakerphone, Headset earpiece. Switched by the microphone. The last switch didn't work.",
   );
   expect(routeLine(null, [mic("", "")], null)).toBe(
     "Speakers: none. Microphones: (no name yet). This browser can't switch between them.",

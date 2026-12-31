@@ -35,7 +35,7 @@ export function joinProblem(error: unknown, online = true): JoinProblem {
   };
   if (reasonName === "NotAllowed") {
     return {
-      text: "You weren't let into the call. If it stays like this, ask whoever looks after your workspace.",
+      text: "We couldn't let you into the call. If it stays like this, ask whoever looks after your workspace.",
       meanwhile: null,
       answers: true,
     };
@@ -49,14 +49,14 @@ export function joinProblem(error: unknown, online = true): JoinProblem {
   }
   if (/pc connection|peer ?connection/i.test(message)) {
     return {
-      text: "The call is there, but sound can't get through. Try again. If it stays like this, a VPN, a firewall or a browser extension may be blocking calls.",
+      text: "We couldn't connect you to the call: sound can't get through. Try again. If it stays like this, a VPN, a firewall or a browser extension may be blocking calls.",
       meanwhile: "Sound doesn't get through yet. Trying again…",
       answers: true,
     };
   }
   return {
-    text: "The call can't be reached. Try again in a moment.",
-    meanwhile: "The call doesn't answer yet. Trying again…",
+    text: "We couldn't connect you to the call. Try again in a moment.",
+    meanwhile: "We can't connect you to the call yet. Trying again…",
     answers: false,
   };
 }

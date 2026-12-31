@@ -502,7 +502,7 @@ export function CreateChannelDialog({
       "Voice room",
       hasVoice
         ? "Talk, with camera and screen sharing"
-        : "Turn on the LiveKit add-on for this environment first",
+        : "Not set up here yet. Ask whoever looks after your workspace.",
     ],
     ["ANNOUNCEMENT", "Announcements", "Moderators post, everyone reads"],
   ] as const;
