@@ -48,7 +48,7 @@ import { prompts } from "../lib/prompts.js";
 import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
-import { useLeaving } from "../lib/leaving.js";
+import { useInertSoon, useLeaving, useStanding } from "../lib/leaving.js";
 import { useBarHeight, usePageMark } from "../lib/page-mark.js";
 import { useNoStrayFiles } from "../lib/file-drag.js";
 import { SidebarClosed, useSidebar } from "../lib/sidebar.js";
@@ -799,7 +799,8 @@ export function ServerScreen({
 
   // Going back closes a drawer on a phone, and so does Escape, as it closes a
   // dialog.
-  useBack(drawerOpen, closeDrawers);
+  const standing = useStanding(scrim);
+  useBack(standing > 0, closeDrawers, standing);
   useEffect(() => {
     if (!drawerOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -812,10 +813,14 @@ export function ServerScreen({
   // On a phone the chat then has the whole screen (see style.css), and
   // Connect's bar of apps comes and goes with the channel list. Without a
   // channel there is no ☰ to bring the bar back, so it stays.
-  usePageMark("data-power-chat-full", !refused && !!(talk || channel));
+  const isFull = !!(talk || channel);
+  usePageMark("data-power-chat-full", !refused && isFull);
   usePageMark("data-power-chat-nav", !refused && nav !== null);
   usePageMark("data-power-chat-nav-leaving", !refused && nav === "leaving");
-  useBarHeight(!refused && nav !== null);
+  usePageMark("data-power-chat-nav-alone", !refused && !isFull && nav !== null);
+  const list = useRef<HTMLDivElement>(null);
+  useInertSoon(list, narrow && !navOpen);
+  useBarHeight(!refused && nav !== null, list);
   // Where one gets to the profile, which has Reload, pulling down does nothing.
   usePageMark(
     "data-power-chat-reload",
@@ -832,10 +837,11 @@ export function ServerScreen({
     <div className="contents" {...swipe}>
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
-        className={`${isListAway ? "md:hidden!" : "md:contents!"} max-md:absolute! max-md:top-0! max-md:bottom-[var(--pc-bar,0px)]! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
-          navOpen ? "max-md:translate-x-0!" : "max-md:-translate-x-full!"
-        }`}
-        inert={narrow && !navOpen ? true : undefined}
+        ref={list}
+        // How it slides goes by data-list-in. With another class the browser
+        // would go over the styles of the whole list before the first movement.
+        className={`${isListAway ? "md:hidden!" : "md:contents!"} max-md:absolute! max-md:top-0! max-md:bottom-[var(--pc-bar,0px)]! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! max-md:translate-x-0! max-md:not-data-list-in:-translate-x-full!`}
+        data-list-in={navOpen || undefined}
       >
         <ChannelSidebar
           serverName={name}
@@ -1020,15 +1026,19 @@ export function ServerScreen({
           {right}
         </div>
       )}
-      {scrim && (
-        <button
-          type="button"
-          aria-label="Close panel"
-          className={`pc-scrim absolute inset-0 z-30 bg-black/55 md:hidden! ${scrim === "leaving" ? "pc-leaving" : ""}`}
-          inert={scrim === "leaving"}
-          onClick={closeDrawers}
-        />
-      )}
+      {/* In a place of its own: put in between the others, it would have the
+          browser go over the styles of the whole chat. */}
+      <div className="contents">
+        {scrim && (
+          <button
+            type="button"
+            aria-label="Close panel"
+            className={`pc-scrim absolute inset-0 z-30 bg-black/55 md:hidden! ${scrim === "leaving" ? "pc-leaving" : ""}`}
+            inert={scrim === "leaving"}
+            onClick={closeDrawers}
+          />
+        )}
+      </div>
 
       {startingTalk && (
         <StartTalkDialog

@@ -177,8 +177,11 @@ export function backOf(history: Entries) {
   return back;
 }
 
-/** While `open`, "back" calls `onClose` instead of leaving the page. */
-export function useBack(open: boolean, onClose: () => void): void {
+/**
+ * While `open`, "back" calls `onClose` instead of leaving the page. With a new
+ * `turn` it counts again for what was closed and opened anew meanwhile.
+ */
+export function useBack(open: boolean, onClose: () => void, turn = 0): void {
   const { history } = useRouter();
   const close = useRef(onClose);
   useLayoutEffect(() => {
@@ -187,7 +190,7 @@ export function useBack(open: boolean, onClose: () => void): void {
   useEffect(() => {
     const back = backOf(history);
     return open ? back.cover(() => close.current()) : undefined;
-  }, [history, open]);
+  }, [history, open, turn]);
 }
 
 /**
