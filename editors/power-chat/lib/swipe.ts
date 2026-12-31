@@ -19,6 +19,14 @@ export type Swipe = "left" | "right";
 export const LONG_PRESS_MS = 450;
 /** Movement up to here is a finger's tremble, in pixels. */
 const SLOP = 10;
+/**
+ * Up to here a finger that goes sideways trembles. A phone's browser tells of
+ * one from its eighth pixel on, and what we let pass then is its scroll until
+ * the finger is lifted. That still glides when the swipe is done, and the next
+ * tap only halts it: the sidebar needed two taps to go. So a step at a slant is
+ * kept from it too, until it is sure; the browser can still scroll after that.
+ */
+const SIDE_SLOP = 6;
 /** How far a finger goes sideways until it is a swipe, in pixels. */
 const DISTANCE = 56;
 
@@ -26,24 +34,35 @@ const DISTANCE = 56;
 function trackFinger() {
   let from: { x: number; y: number; at: number } | null = null;
   let moving = false;
+  let leans: Swipe | null = null;
   const stop = () => {
     from = null;
     moving = false;
+    leans = null;
   };
   return {
     start(x: number, y: number, at: number) {
       from = { x, y, at };
       moving = false;
+      leans = null;
     },
+    /** The side it may still turn out to go to, at a slant so far. */
+    leans: () => leans,
     move(x: number, y: number, at: number): number | null {
       if (!from) return null;
       const dx = x - from.x;
       if (moving) return dx;
       const across = Math.abs(dx);
       const along = Math.abs(y - from.y);
-      if (Math.max(across, along) <= SLOP) return null;
+      const goesSide = across > along * 1.5;
+      leans = null;
+      if (Math.max(across, along) <= (goesSide ? SIDE_SLOP : SLOP)) {
+        if (across > SIDE_SLOP && across >= along)
+          leans = dx > 0 ? "right" : "left";
+        return null;
+      }
       // It scrolls, or it was held first and has opened a message's menu.
-      if (across <= along * 1.5 || at - from.at >= LONG_PRESS_MS) {
+      if (!goesSide || at - from.at >= LONG_PRESS_MS) {
         stop();
         return null;
       }
@@ -76,6 +95,7 @@ export function followFinger() {
      * for that long the touch is no scroll.
      */
     side: () => side,
+    leans: finger.leans,
     stop() {
       side = null;
       finger.stop();
@@ -141,7 +161,7 @@ export function useSwipe(enabled: boolean, onSwipe: (swipe: Swipe) => void) {
       const onMove = (e: globalThis.TouchEvent) => {
         const [touch] = Array.from(e.touches);
         const swipe = finger.move(touch.clientX, touch.clientY, e.timeStamp);
-        const side = finger.side();
+        const side = finger.side() ?? finger.leans();
         if (side && may.current[side] && e.cancelable) e.preventDefault();
         if (swipe === "left" && pulls.current) return;
         if (swipe && may.current[swipe]) act.current(swipe);

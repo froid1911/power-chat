@@ -33,6 +33,23 @@ it("leaves scrolling alone, also when it drifts sideways later", () => {
   expect(swipesOf([100, 300, 0], [130, 330, 30], [200, 400, 90])).toEqual([]);
 });
 
+it("knows a sideways finger from the first a phone's browser tells of it", () => {
+  // Let pass, the browser's own scroll would eat the tap after the swipe.
+  const finger = followFinger();
+  finger.start(20, 300, 0);
+  finger.move(29, 298, 16);
+  expect(finger.side()).toBe("right");
+  // At a slant it isn't sure yet, and may still turn into a scroll.
+  finger.start(20, 300, 0);
+  finger.move(29, 292, 16);
+  expect([finger.side(), finger.leans()]).toEqual([null, "right"]);
+  finger.move(31, 270, 32);
+  expect([finger.side(), finger.leans()]).toEqual([null, null]);
+  finger.start(20, 300, 0);
+  finger.move(22, 309, 16);
+  expect(finger.side()).toBeNull();
+});
+
 it("ignores a tap that trembles and a finger that was held first", () => {
   expect(swipesOf([100, 300, 0], [106, 303, 40], [98, 299, 80])).toEqual([]);
   // The message's menu opened under it.
