@@ -122,6 +122,8 @@ export const MessageItem = memo(function MessageItem({
   /** Picked with the arrow keys in the message list. */
   active?: boolean;
   is24h: boolean;
+  /** Another day draws it anew, as it says "Today at". */
+  today?: string;
   /** Below its author's picture and name, rather than beside a column of them. */
   wide: boolean;
   /** Bots that have seen it and answer something else first. */

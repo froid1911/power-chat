@@ -122,6 +122,7 @@ function open(jumpRequest: string | null = null) {
   return {
     ...{ shown, notify, parts, leave: view.end, change: view.change },
     message: () => item().message as ChatMessage,
+    today: () => item().today as string,
     actions: () => item().actions as MessageActions,
   };
 }
@@ -325,4 +326,14 @@ it("draws no message again for another way to forward", () => {
   before.onForward!(message());
   expect(first).not.toHaveBeenCalled();
   expect(latest).toHaveBeenCalledWith(message());
+});
+
+it("draws the messages again on another day, and not before", () => {
+  vi.setSystemTime(new Date(2026, 11, 30, 23, 50));
+  const { today } = open();
+  const before = today();
+  vi.advanceTimersByTime(9 * 60_000);
+  expect(today()).toBe(before);
+  vi.advanceTimersByTime(2 * 60_000);
+  expect(today()).not.toBe(before);
 });
