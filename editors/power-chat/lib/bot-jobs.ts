@@ -184,9 +184,21 @@ export const standingIn = (
 
 // ── in words ──────────────────────────────────────────────────────────────
 
-/** Where this device is, as "Europe/Berlin". */
-export const zoneHere = (): string =>
-  new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+let zoneNow: string | null = null;
+
+/**
+ * Where this device is, as "Europe/Berlin". Asking takes a moment, and each
+ * time in each message asks: the answer counts until what runs now is done.
+ */
+export function zoneHere(): string {
+  if (zoneNow === null) {
+    zoneNow = new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    queueMicrotask(() => {
+      zoneNow = null;
+    });
+  }
+  return zoneNow;
+}
 
 /** "16:00" as it is written here: 4:00 PM. */
 const timeWritten = (time: string, is24h: boolean): string => {
