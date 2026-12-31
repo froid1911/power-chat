@@ -13,6 +13,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
 import type { InlineVideo } from "../lib/playback.js";
 import { useBack, useBackInHand } from "../lib/back.js";
+import { dateHere, zoneHere } from "../lib/bot-jobs.js";
 import {
   useBotWork,
   useChannel,
@@ -45,6 +46,7 @@ import { useFilesOverWindow } from "../lib/file-drag.js";
 import { forgetPlace, placeLeft, placeWatch } from "../lib/return-place.js";
 import { withReaction } from "../lib/reactions.js";
 import { TaskDeskContext, useTaskDesk } from "../lib/task-desk.js";
+import { useTicking } from "../lib/ticking.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { replies } from "../lib/drafts.js";
 import { useUploads } from "../lib/uploads.js";
@@ -473,6 +475,8 @@ export function ChatView({
     "The bot";
   const former = useFormerNames();
   const is24h = useClock24h();
+  // Messages say "Today at", in this device's time zone.
+  const today = useTicking(true, () => `${dateHere()} ${zoneHere()}`);
   const [wide] = useWide();
   const who = useMemo(
     () => ({
@@ -1117,6 +1121,7 @@ export function ChatView({
                           highlighted={highlightId === message.id}
                           active={listFocused && activeId === message.id}
                           is24h={is24h}
+                          today={today}
                           wide={wide}
                           waiting={waiting.get(message.id)}
                           actions={actions}
