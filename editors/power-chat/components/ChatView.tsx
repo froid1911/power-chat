@@ -666,10 +666,19 @@ export function ChatView({
   // Null on an older Switchboard, which has none.
   const canPin = pins.pins !== null && mayPin(state, me.id, isTalk);
   const { setPin } = pins;
+  // The latest one, read when it is used: the page gives a new one each time
+  // it is drawn, and new actions draw every message again.
+  const forward = useRef(onForward);
+  useEffect(() => {
+    forward.current = onForward;
+  });
+  const canForward = !!onForward;
   const actions: MessageActions = useMemo(
     () => ({
       onReply: (message) => setReplyTo(message),
-      onForward,
+      onForward: canForward
+        ? (message) => forward.current?.(message)
+        : undefined,
       onRetry: outbox.retry,
       onDiscard: outbox.discard,
       onReact: (message, emoji, add) => {
@@ -738,7 +747,7 @@ export function ChatView({
       isTalk,
       channel.id,
       setPin,
-      onForward,
+      canForward,
       goOnFrom,
     ],
   );

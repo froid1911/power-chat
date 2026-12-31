@@ -120,7 +120,7 @@ function open(jumpRequest: string | null = null) {
   const parts = () => view.now().map(nameOf);
   const item = () => view.find(({ props }) => "grouped" in props)!.props;
   return {
-    ...{ shown, notify, parts, leave: view.end },
+    ...{ shown, notify, parts, leave: view.end, change: view.change },
     message: () => item().message as ChatMessage,
     actions: () => item().actions as MessageActions,
   };
@@ -312,4 +312,17 @@ it("has Reload say what becomes of the reply that one begins here, not of files"
   drafts.set(chat, "");
   leave();
   expect(reload()).toBe(before);
+});
+
+it("draws no message again for another way to forward", () => {
+  const first = vi.fn();
+  const latest = vi.fn();
+  const { change, actions, message } = open();
+  change({ onForward: first });
+  const before = actions();
+  change({ onForward: latest });
+  expect(actions()).toBe(before);
+  before.onForward!(message());
+  expect(first).not.toHaveBeenCalled();
+  expect(latest).toHaveBeenCalledWith(message());
 });

@@ -3,7 +3,7 @@ import {
   getDriveName,
   useSelectedDriveSafe,
 } from "@powerhousedao/reactor-browser";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { driveIconAction } from "../kit/browser-icon.js";
 import { ChatApi, useGraphqlBase } from "../lib/api.js";
 import { ChatProvider } from "../lib/chat.js";
@@ -28,6 +28,9 @@ import { KeptOut } from "./KeptOut.js";
 import { useDriveServer } from "../lib/use-drive-server.js";
 import { ServerScreen } from "./ServerScreen.js";
 import { Shell } from "./Shell.js";
+
+/** The drive's copy in Connect is a new one with each change in any drive. */
+const Screen = memo(ServerScreen);
 
 export function PowerChatApp() {
   const base = useGraphqlBase();
@@ -232,7 +235,7 @@ export function PowerChatApp() {
   return (
     <Shell>
       <ChatProvider key={id} api={api} me={me} serverId={id}>
-        <ServerScreen
+        <Screen
           name={state.name || driveName}
           state={state}
           address={signedInId}
