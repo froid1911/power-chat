@@ -1382,14 +1382,10 @@ export function usePresence(): PresenceUser[] {
 // ── stats ─────────────────────────────────────────────────────────────────
 
 /**
- * Counts of one channel, or of the whole server for null. Not `wanted`, or
- * while the page is hidden, nobody asks.
+ * Counts of one channel, or of the whole server for null. While the page is
+ * hidden, nobody asks.
  */
-export function useStats(
-  channelId: string | null,
-  intervalMs: number,
-  wanted = true,
-) {
+export function useStats(channelId: string | null, intervalMs: number) {
   const { api, serverId } = useChat();
   const [stats, setStats] = useState<ChatStats | null>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1408,7 +1404,6 @@ export function useStats(
   }, [api, serverId, channelId]);
 
   useEffect(() => {
-    if (!wanted) return;
     refresh();
     const timer = setInterval(() => {
       if (!document.hidden) refresh();
@@ -1418,10 +1413,10 @@ export function useStats(
       if (pending.current) clearTimeout(pending.current);
       pending.current = null;
     };
-  }, [refresh, intervalMs, wanted]);
+  }, [refresh, intervalMs]);
 
   useChatEvents((event) => {
-    if (!wanted || document.hidden || event.kind !== "MESSAGE_CREATED") return;
+    if (document.hidden || event.kind !== "MESSAGE_CREATED") return;
     if (channelId !== null && event.channelId !== channelId) return;
     if (pending.current) return;
     pending.current = setTimeout(() => {

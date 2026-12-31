@@ -109,7 +109,7 @@ function open(jumpRequest: string | null = null) {
   const channel = { id, name: "Ben", kind: "TEXT" } as Channel;
   const node = () => Object.assign(now.list, { replaceChildren: nothing });
   const props = {
-    ...{ state, channel, stats: null, taskId: null, jumpRequest },
+    ...{ state, channel, taskId: null, jumpRequest },
     ...{ membersOpen: false, scaleOpen: false, silenced: false },
     ...{ onJumpHandled: nothing, onToggleMembers: nothing },
     ...{ onToggleScale: nothing, onSearch: nothing, notify, onShown },

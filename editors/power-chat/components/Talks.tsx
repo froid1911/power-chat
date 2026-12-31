@@ -476,7 +476,6 @@ function OpenTalk({
         key={talk.id}
         state={state}
         channel={channel}
-        stats={null}
         membersOpen={false}
         scaleOpen={false}
         jumpRequest={jumpRequest}

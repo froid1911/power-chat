@@ -71,7 +71,7 @@ const open = (more: object = {}) =>
   hold(() => {
     now.back = [];
     return ChatView({
-      ...{ state, channel, stats: null, taskId: null, jumpRequest: null },
+      ...{ state, channel, taskId: null, jumpRequest: null },
       ...{ membersOpen: true, scaleOpen: false, silenced: false },
       ...{ onJumpHandled: nothing, onToggleMembers: nothing },
       ...{ onToggleScale: nothing, onSearch: nothing, notify: nothing },

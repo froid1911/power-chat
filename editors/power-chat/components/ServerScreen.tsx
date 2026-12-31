@@ -497,17 +497,6 @@ export function ServerScreen({
     playRoomSound(deafened ? "unmute" : "mute");
     audioSettings.set({ deafened: !deafened });
   };
-  // For the strip over a channel, which its admins see where there is room.
-  const { stats } = useStats(
-    channel?.id ?? null,
-    60_000,
-    !!channel &&
-      channel.kind !== "VOICE" &&
-      !talk &&
-      !narrow &&
-      channelLevel(state, me.id, channel) === "ADMIN",
-  );
-
   const profile = useProfile(me.id);
   const former = useFormerNames();
   const editUrl = useRenownEditUrl();
@@ -961,7 +950,6 @@ export function ServerScreen({
             key={channel.id}
             state={state}
             channel={channel}
-            stats={stats}
             membersOpen={membersInSight}
             onOpenNav={openNav}
             scaleOpen={scaleOpen}

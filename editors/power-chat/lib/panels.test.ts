@@ -20,9 +20,8 @@ it("closes what a search found over the chat before it jumps to a message", () =
   );
 });
 
-it("asks for a channel's numbers only where the strip over it can show", () => {
-  const asked = /useStats\([^;]*;/.exec(SERVER)?.[0];
-  expect(asked).toContain('channel.kind !== "VOICE"');
+it("shows no numbers over a channel, and asks for them only in the Scale Lab", () => {
+  expect(SERVER.match(/useStats\([^;]*;/g)).toEqual(["useStats(null, 2500);"]);
 });
 
 it("shows or hides the members as their button says", () => {

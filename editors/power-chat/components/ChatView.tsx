@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
+import type { Attachment, ChatMessage } from "../lib/api.js";
 import type { InlineVideo } from "../lib/playback.js";
 import { useBack, useBackInHand } from "../lib/back.js";
 import { dateHere, zoneHere } from "../lib/bot-jobs.js";
@@ -25,7 +25,7 @@ import {
   useTyping,
 } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
-import { count, dayKey, dayLabel, MeansSomeone } from "../lib/format.js";
+import { dayKey, dayLabel, MeansSomeone } from "../lib/format.js";
 import {
   followsEnd,
   watchSizes,
@@ -109,7 +109,6 @@ const tapped = createTaps();
 export function ChatView({
   state,
   channel,
-  stats,
   membersOpen,
   scaleOpen,
   jumpRequest,
@@ -133,7 +132,6 @@ export function ChatView({
 }: {
   state: ServerState;
   channel: Channel;
-  stats: ChatStats | null;
   membersOpen: boolean;
   scaleOpen: boolean;
   jumpRequest: string | null;
@@ -805,14 +803,6 @@ export function ChatView({
     outbox.send(optimistic);
   };
 
-  const buckets = useMemo(
-    () =>
-      [...(stats?.recentBuckets ?? [])]
-        .filter((b) => b.channelId === channel.id)
-        .sort((a, b) => a.sequence - b.sequence),
-    [stats, channel.id],
-  );
-  const channelStats = stats?.channels.find((c) => c.channelId === channel.id);
   const showJump = view.hasNewer || view.unseen > 0;
   const pinned = pins.pins && (
     <PinnedMessages
@@ -974,44 +964,6 @@ export function ChatView({
 
       {talk?.call}
       {notice}
-      {!talk && level === "ADMIN" && (
-        <button
-          type="button"
-          onClick={onToggleScale}
-          className="group flex shrink-0 items-center gap-3 border-b border-black/20 bg-[#241f34] px-4 py-1.5 text-left max-md:hidden!"
-          title="Open the Scale Lab"
-        >
-          <div
-            className="flex min-w-0 flex-1 items-center gap-[3px]"
-            aria-hidden="true"
-          >
-            {buckets.length === 0 && <div className="pc-bucket" />}
-            {buckets.map((bucket) => (
-              <div
-                key={bucket.id}
-                className="pc-bucket"
-                data-open={!bucket.sealed}
-                title={`Bucket ${bucket.sequence}: ${bucket.messageCount} of ${bucket.capacity}`}
-              >
-                <span
-                  style={{
-                    width: `${Math.min(100, (bucket.messageCount / bucket.capacity) * 100)}%`,
-                  }}
-                />
-              </div>
-            ))}
-          </div>
-          <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--pc-text-2)] group-hover:text-[var(--pc-text)]!">
-            {count(view.total || channelStats?.messages || 0, "message")} in{" "}
-            {count(channelStats?.buckets ?? 0, "document")}
-            {view.tookMs !== null && (
-              <span className="ml-2 text-[var(--pc-amber)]">
-                page in {view.tookMs.toFixed(1)} ms
-              </span>
-            )}
-          </span>
-        </button>
-      )}
 
       <div className="relative min-h-0 flex-1">
         <div

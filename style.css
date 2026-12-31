@@ -756,26 +756,6 @@
     }
   }
 
-  /* The bucket strip: the channel's history as documents. */
-  .pc-bucket {
-    position: relative;
-    height: 6px;
-    border-radius: 2px;
-    background: #3a3150;
-    overflow: hidden;
-    flex: 1 1 0;
-    min-width: 3px;
-  }
-  .pc-bucket > span {
-    position: absolute;
-    inset: 0 auto 0 0;
-    background: var(--pc-amber-dim);
-  }
-  .pc-bucket[data-open="true"] > span {
-    background: var(--pc-amber);
-    box-shadow: 0 0 10px rgba(255, 181, 71, 0.7);
-  }
-
   .pc-tile {
     aspect-ratio: 1;
     border-radius: 4px;
