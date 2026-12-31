@@ -33,6 +33,12 @@ it("says who may do it", async () => {
   ).toBe("You need the Manage roles permission to do this.");
 });
 
+it("asks to sign in where the chat doesn't know who it is", async () => {
+  expect(await refused("Authentication required", "UNAUTHENTICATED")).toBe(
+    "We couldn't save your change. Please sign in again.",
+  );
+});
+
 it("says what was deleted meanwhile, and not its id", async () => {
   expect(await refused("No channel has id 3f.", "MISSING_CHANNEL")).toBe(
     "This channel isn't there any more.",

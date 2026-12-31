@@ -1084,6 +1084,9 @@ export type OwnProfile = {
 };
 
 export class ChatApiError extends Error {
+  /** Where `plainError` looks for the code, as in an answer. Not a getter: it copies what is the error's own. */
+  readonly extensions: { code?: string };
+
   constructor(
     message: string,
     readonly code?: string,
@@ -1091,11 +1094,7 @@ export class ChatApiError extends Error {
     readonly status?: number,
   ) {
     super(message);
-  }
-
-  /** Where `plainError` looks for the code, as in an answer. */
-  get extensions(): { code?: string } {
-    return { code: this.code };
+    this.extensions = { code };
   }
 }
 
