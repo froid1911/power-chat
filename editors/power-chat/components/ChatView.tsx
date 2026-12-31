@@ -44,7 +44,7 @@ import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
 import { useFilesOverWindow } from "../lib/file-drag.js";
 import { forgetPlace, placeLeft, placeWatch } from "../lib/return-place.js";
-import { withReaction } from "../lib/reactions.js";
+import { createTaps, withReaction } from "../lib/reactions.js";
 import { TaskDeskContext, useTaskDesk } from "../lib/task-desk.js";
 import { useTicking } from "../lib/ticking.js";
 import { useUnsaved } from "../lib/unsaved.js";
@@ -101,6 +101,8 @@ import { Shield } from "./Shield.js";
 import { TaskAsks } from "./TaskAsks.js";
 
 const GROUP_MS = 7 * 60_000;
+/** Reactions that the server hasn't answered yet. */
+const tapped = createTaps();
 
 export function ChatView({
   state,
@@ -684,14 +686,21 @@ export function ChatView({
         if (add) rememberEmoji(emoji);
         // Show it at once; the server's answer replaces it, a refusal undoes it.
         replace(withReaction(message, emoji, me.id, add));
+        const answered = tapped(message.id, emoji, add);
         const place = message.reactions.findIndex((r) => r.emoji === emoji);
         api
           .react(serverId, message.id, emoji, me.id, add)
-          .then(replace)
+          .then((stored) => {
+            answered(true);
+            replace(stored);
+          })
           .catch((e: Error) => {
+            const isThere = answered(false);
             // Only the reaction: the message may have changed meanwhile.
             change(message.id, (now) =>
-              withReaction(now, emoji, me.id, !add, place),
+              isThere === null
+                ? now
+                : withReaction(now, emoji, me.id, isThere, place),
             );
             notify(e.message);
           });

@@ -7,7 +7,11 @@ export function useToasts() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toast = useCallback((text: string, good = false) => {
     const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev.slice(-2), { id, text, good }]);
+    // The same words again, as for each of ten taps, stand there once.
+    setToasts((prev) => [
+      ...prev.filter((t) => t.text !== text).slice(-2),
+      { id, text, good },
+    ]);
     setTimeout(
       () => setToasts((prev) => prev.filter((t) => t.id !== id)),
       4500,

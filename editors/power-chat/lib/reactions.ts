@@ -38,3 +38,26 @@ export function withReaction(
       .filter((r) => r.count > 0),
   };
 }
+
+/**
+ * Taps on reactions that show at once, before the server has answered. Two
+ * taps on one may be under way, and each be refused: what shows then isn't the
+ * opposite of the last tap, but what the server has. Call it for each tap, and
+ * what it gives with the answer: that says whether the reaction is there, or
+ * null while another answer is still to come.
+ */
+export function createTaps() {
+  const open = new Map<string, { isThere: boolean; count: number }>();
+  return (messageId: string, emoji: string, add: boolean) => {
+    const key = `${messageId} ${emoji}`;
+    const tap = open.get(key) ?? { isThere: !add, count: 0 };
+    tap.count++;
+    open.set(key, tap);
+    return (worked: boolean): boolean | null => {
+      if (worked) tap.isThere = add;
+      if (--tap.count > 0) return null;
+      open.delete(key);
+      return tap.isThere;
+    };
+  };
+}

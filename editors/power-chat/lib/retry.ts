@@ -1,10 +1,12 @@
 /** Getting history despite a connection that comes and goes. */
-import { ChatApiError, type ChatMessage } from "./api.js";
+import { ChatApiError, type ChatMessage, TooMuchAtOnce } from "./api.js";
 
 const FIRST_PAUSE_MS = 1_000;
 const LONGEST_PAUSE_MS = 15_000;
 /** An answer that says no: tried again only while sign-in may be starting. */
 const REFUSALS_TAKEN = 3;
+/** Someone looks at a button meanwhile. */
+const MOST_TRIES = 10;
 
 /** Whether the server answered, and refused; anything else may pass. */
 export const isRefusal = (error: unknown) =>
@@ -23,11 +25,14 @@ export type Attempt<T> = {
 
 /**
  * Runs `job` until it succeeds, pausing longer after each failure.
- * `onFailure` hears how many attempts have failed so far.
+ * `onFailure` hears how many attempts have failed so far. Where the server only
+ * says that it was a lot at once, nothing failed: `onHeld` hears of it, and the
+ * next try comes when the server said.
  */
 export function keepTrying<T>(
   job: () => Promise<T>,
   onFailure: (failures: number) => void,
+  onHeld: () => void = () => undefined,
 ): Attempt<T> {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -42,16 +47,22 @@ export function keepTrying<T>(
     });
   const run = async (): Promise<T> => {
     let refusals = 0;
-    for (let failures = 1; ; failures++) {
+    let failures = 0;
+    for (;;) {
       isWoken = false;
       try {
         return await job();
       } catch (error) {
         // Ended while it was under way: that was the last try.
         if (stopped) return new Promise<never>(() => {});
+        if (error instanceof TooMuchAtOnce) {
+          onHeld();
+          await pause(error.waitMs);
+          continue;
+        }
         if (isRefusal(error) && ++refusals >= REFUSALS_TAKEN) throw error;
       }
-      onFailure(failures);
+      onFailure(++failures);
       if (isWoken) continue;
       await pause(
         Math.min(FIRST_PAUSE_MS * 2 ** (failures - 1), LONGEST_PAUSE_MS),
@@ -72,6 +83,21 @@ export function keepTrying<T>(
       resume = undefined;
     },
   };
+}
+
+/** Does what someone waits for, as soon as there is room for it. */
+export async function whenThereIsRoom<T>(job: () => Promise<T>): Promise<T> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await job();
+    } catch (error) {
+      if (!(error instanceof TooMuchAtOnce) || tries === MOST_TRIES) {
+        throw error;
+      }
+      const { waitMs } = error;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
 }
 
 const same = (a: ChatMessage, b: ChatMessage) =>
