@@ -125,12 +125,14 @@ describe("the addresses of services", () => {
     expect(warned).toHaveLength(1);
   });
 
-  it("are refused with a setting that a host can offer", async () => {
+  it("are refused in words, and a host can offer the setting", async () => {
     const refusal = await checkedAddress("http://localhost:1/a", named, inside)
       .then(() => "")
       .catch((error: Error) => error.message);
-    const setting = /[A-Z]+(?:_[A-Z]+)+/.exec(refusal)?.[0];
-    expect(manifest.config.map(({ name }) => name)).toContain(setting);
+    expect(refusal).toContain("Whoever looks after your workspace can allow");
+    expect(manifest.config.map(({ name }) => name)).toContain(
+      "POWER_CHAT_WEBHOOK_HOSTS",
+    );
   });
 });
 

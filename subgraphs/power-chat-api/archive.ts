@@ -26,7 +26,7 @@ export type ArchiveDeps = ArchiveReads & {
 export class ArchiveDeletedError extends GraphQLError {
   constructor(slug: string) {
     super(
-      `This chat's messages were deleted along with the drive that holds them (${slug}). Nothing can be written until whoever runs the Switchboard restores it, or creates a new drive with that slug.`,
+      `This chat's messages were deleted along with the drive that holds them (${slug}). Nothing can be written until whoever looks after your workspace restores it, or makes a new drive with the same address.`,
       { extensions: { code: "ARCHIVE_DELETED" } },
     );
   }

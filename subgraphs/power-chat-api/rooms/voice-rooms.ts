@@ -84,7 +84,7 @@ export class VoiceRooms {
   ): Promise<{ url: string; token: string; canTalk: boolean }> {
     const config = voiceConfig();
     if (!config) {
-      throw new GraphQLError("Voice isn't set up on this Switchboard.", {
+      throw new GraphQLError("Voice isn't set up here yet.", {
         extensions: { code: "VOICE_OFF" },
       });
     }
@@ -123,9 +123,12 @@ export class VoiceRooms {
       console.warn(
         `[power-chat] the voice server failed: ${(error as Error).message}`,
       );
-      throw new GraphQLError("The voice server can't be reached right now.", {
-        extensions: { code: "VOICE_DOWN" },
-      });
+      throw new GraphQLError(
+        "We can't connect calls right now. Try again in a moment.",
+        {
+          extensions: { code: "VOICE_DOWN" },
+        },
+      );
     }
     if (full) {
       throw new GraphQLError("This room is full.", {

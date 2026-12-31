@@ -684,7 +684,7 @@ describe("a server that stops before or after any write", () => {
         } else {
           expect([where, notes]).toEqual([
             where,
-            ["This didn't arrive: the service answered 404."],
+            ["This didn't arrive: the service didn't take it."],
           ]);
         }
         if (!isSent && !isStored) return;
@@ -750,7 +750,7 @@ describe("a server that stops before or after any write", () => {
     world.to.answers.push(404);
     await world.later(21_000);
     expect(under(world, order.id).map(({ content }) => content)).toEqual([
-      "This didn't arrive: the service answered 404.",
+      "This didn't arrive: the service didn't take it.",
     ]);
   });
 

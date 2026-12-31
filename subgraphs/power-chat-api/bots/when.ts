@@ -294,7 +294,7 @@ const TOO_FAR = "That is more than a year away. Choose an earlier day.";
 export function checkedWhen(given: Given, now: number): JobWhen {
   const kind = checkedKind(given.kind);
   const zone = typeof given.zone === "string" ? given.zone : "";
-  if (!isZone(zone)) throw wrong("This server doesn't know your time zone.");
+  if (!isZone(zone)) throw wrong("We don't know your time zone.");
   const time = checkedTime(given.time);
   const date = kind === "ONCE" ? checkedDate(given.date) : null;
   const when: JobWhen = { kind, date, ...repeating(kind, given), time, zone };

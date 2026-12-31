@@ -255,7 +255,7 @@ export class Jobs {
     if (obstacle || now - planned >= TOO_LATE_MS) {
       const why = obstacle
         ? `It couldn't run on time. ${obstacle.why}`
-        : "The server was off at that time.";
+        : "Power Chat was off at that time.";
       // What repeats has another time, and what comes once needs a person.
       const claimed = await claim(isOnce ? { state: "PAUSED", why } : {});
       if (claimed) this.tell(row);
@@ -585,7 +585,7 @@ export class Jobs {
         return;
       }
       if (!isZone(zone)) {
-        throw refused("This server doesn't know your time zone.", "INVALID");
+        throw refused("We don't know your time zone.", "INVALID");
       }
       const now = this.deps.now();
       const next = firstOf(planOf(row), zone, now);

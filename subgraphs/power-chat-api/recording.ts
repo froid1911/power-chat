@@ -1138,7 +1138,7 @@ export async function transcribe(deps: RecordingDeps): Promise<boolean> {
     if (isOver()) {
       await setFile(db, file, { state: "LOST" });
     } else if (!deps.transcribe) {
-      await setProblem(deps, row, "Transcription isn't set up.");
+      await setProblem(deps, row, "Transcription isn't set up here yet.");
     } else if (due(file, now()) && (paused.get(db) ?? 0) <= now()) {
       await transcribeFile(deps, row, file);
       soon = true;

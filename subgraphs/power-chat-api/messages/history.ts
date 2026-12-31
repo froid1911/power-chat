@@ -220,7 +220,7 @@ export class History {
         }
       : unlisted.find((m) => m.id === args.messageId);
     if (!target || target.serverId !== args.serverId) {
-      throw new GraphQLError("No message of this server has this id.", {
+      throw new GraphQLError("This message isn't here any more.", {
         extensions: { code: "MESSAGE_NOT_FOUND" },
       });
     }

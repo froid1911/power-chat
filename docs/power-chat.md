@@ -410,7 +410,7 @@ Switching on can fail in the browser, before the API hears of it, and a browser 
 
 Switchboard stores a message at once, but reads its whole log again for the message index after a package update, and after a restart in the middle of that. Until the index is through, new messages aren't in anybody's history: they show as they are sent, and are gone when the page reloads, until the index has them. Nothing is lost.
 
-The app says so meanwhile: **"The server is catching up. Newer messages will appear shortly; nothing is lost."** above the composer of a channel or conversation that lacks something, and a shorter line under **Direct Messages**. It asks again every 10 seconds, shows what has come in, and drops the line by itself.
+The app says so meanwhile: **"We're still getting the newest messages ready. They will appear shortly; nothing is lost."** above the composer of a channel or conversation that lacks something, and a shorter line under **Direct Messages**. It asks again every 10 seconds, shows what has come in, and drops the line by itself.
 
 A subgraph isn't told how far a processor is, so the API looks for itself (`subgraphs/power-chat-api/catching-up.ts`): 5 seconds after storing a message or conversation it checks whether the index has it, and keeps the ids of those it lacks in its own table (`power-chat-catching-up`). That table is empty except during a replay. A channel's line shows only to those who may read it, the other only to those in the conversation. Nothing counts as late for more than 6 hours, and when the API can't tell, it says nothing. It doesn't know of messages a version before 1.11.3 stored, nor of one stored in the 5 seconds before a restart.
 

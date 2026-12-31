@@ -65,8 +65,7 @@ export type PullingParts = {
   has(row: OutgoingRow, deliveries: readonly OutgoingDeliveryRow[]): void;
 };
 
-export const CANT_OPEN =
-  "This server can't read the order any more. Send it again.";
+export const CANT_OPEN = "The order can't be read any more. Send it again.";
 const OLD_LEASE =
   "This lease isn't good any more: the minute was over, or the order ended. If it comes again, it is the same delivery.";
 

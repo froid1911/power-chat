@@ -475,7 +475,7 @@ export class Engine {
         await this.dropLeft(row);
         await this.closeRun(row, {
           result: "FAILED",
-          reason: "The server was restarted meanwhile.",
+          reason: "Power Chat was restarted meanwhile.",
         });
       } else if (!this.jobs().some((job) => job.row.id === row.id)) {
         this.waiting.push(jobOf(row, this.deps.now()));

@@ -42,14 +42,14 @@ export type ReadingParts = ToldParts & {
 const MOST_A_MINUTE = 120;
 const A_MINUTE = 60_000;
 const cantOpen = (row: OutgoingRow) =>
-  `This server can't open the bot's settings any more. Whoever runs it has to ${isPulled(row) ? "save its settings again" : "enter its address again, and its secret if it has one"}.`;
+  `The bot's settings can't be opened any more. Whoever runs it has to ${isPulled(row) ? "save its settings again" : "enter its address again, and its secret if it has one"}.`;
 const NOT_THERE = "It doesn't read along there any more.";
 const nothing = () => undefined;
 
 export class ReadingAlong extends ToldChannels {
   protected readonly table = "service_reading";
   protected readonly needsSignIn =
-    "This server doesn't check who is writing, so no bot can read along here.";
+    "Your workspace doesn't check who is writing, so no bot can read along here.";
   protected readonly ended = {
     sure: NOT_THERE,
     unclear:

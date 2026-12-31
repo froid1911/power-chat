@@ -68,7 +68,7 @@ export class KeyBox {
         decipher.final(),
       ]).toString("utf8");
     } catch {
-      throw new Error("The bot's key can't be opened on this server.");
+      throw new Error("The bot's key can't be opened any more.");
     }
   }
 }

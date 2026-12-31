@@ -46,7 +46,7 @@ export async function checkKey(
       ok: false,
       reason: "KEY_REFUSED",
       message:
-        "This key is for managing other keys, and can't ask a model. Use an ordinary API key.",
+        "This key is for managing other keys, and can't ask a model. Use an ordinary one.",
     };
   }
   const ends = Date.parse(asText(data.expires_at));

@@ -229,7 +229,7 @@ export class Triggers implements Follower {
       if (obstacle) return refuse(obstacle.why);
       const isLate = now - Date.parse(batch.at) >= TOO_OLD_MS;
       if (isLate && !(await runById(db, runId))) {
-        return refuse("The server was off, and it is too late now.");
+        return refuse("Power Chat was off, and it is too late now.");
       }
       const started = await this.engine.startEvent({
         runId,
@@ -396,7 +396,7 @@ export class Triggers implements Follower {
     if (!this.deps.hasWebhooks()) return ofSource(NO_WEBHOOKS);
     if (!this.deps.provesPeople()) {
       return ofSource(
-        "This server doesn't check who is writing, so nothing from outside starts a bot here.",
+        "Your workspace doesn't check who is writing, so nothing from outside starts a bot here.",
       );
     }
     const facts = await this.deps.hook(row.webhook_id);
@@ -501,7 +501,7 @@ export class Triggers implements Follower {
   private assertProved({ proved }: TriggersBy): void {
     if (!this.deps.provesPeople()) {
       throw refused(
-        "This server doesn't check who is writing, so nothing from outside starts a bot here.",
+        "Your workspace doesn't check who is writing, so nothing from outside starts a bot here.",
         "NEEDS_SIGN_IN",
       );
     }
@@ -715,5 +715,5 @@ export class Triggers implements Follower {
   }
 }
 
-const NO_WEBHOOKS = "This Switchboard can't take webhooks.";
+const NO_WEBHOOKS = "Webhooks aren't available here yet.";
 const BY_HAND = " paused it.";

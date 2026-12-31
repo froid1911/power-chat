@@ -6,12 +6,12 @@
 import { digest } from "./tasks.js";
 
 export const UNHEARD = {
-  LATE: "I didn't get to this: the server was stopped, and then it was too late. Ask me again.",
+  LATE: "I didn't get to this: I was off for a while, and then it was too late. Ask me again.",
   CHANGED: "I didn't get to this before it was changed. Ask me again.",
   REFUSED: "I didn't get to this in time, and now I may not answer it.",
   UNCLEAR:
-    "The server was stopped, and I can't tell whether I heard this. Ask me again if nothing comes of it.",
-  UNANSWERED: "The server was stopped before I could answer. Ask me again.",
+    "I was off for a moment, and I can't tell whether I heard this. Ask me again if nothing comes of it.",
+  UNANSWERED: "I was interrupted before I could answer. Ask me again.",
 } as const;
 
 /** `runId` is the question's, whether it ever became one or not. */

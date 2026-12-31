@@ -284,7 +284,7 @@ describe("when a job runs", () => {
     await all.at("2026-12-27T11:00:00.000Z");
     expect(all.posts).toEqual([]);
     expect(await all.list()).toMatchObject([
-      { state: "PAUSED", pausedWhy: "The server was off at that time." },
+      { state: "PAUSED", pausedWhy: "Power Chat was off at that time." },
     ]);
     expect(await refusal(all.jobs.pause(all.by("ann"), id, false))).toMatch(
       /time is over/,

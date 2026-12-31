@@ -48,7 +48,7 @@ const NOT_PASSED = "What arrives doesn't go to the service any more.";
 export class PassingOn extends ToldChannels implements Follower {
   protected readonly table = "service_passing";
   protected readonly needsSignIn =
-    "This server doesn't check who is writing, so nothing from outside goes to a service here.";
+    "Your workspace doesn't check who is writing, so nothing from outside goes to a service here.";
   protected readonly ended = {
     sure: NOT_PASSED,
     unclear:

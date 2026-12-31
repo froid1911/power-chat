@@ -50,10 +50,10 @@ export class TranscriptionError extends Error {
 }
 
 const REASONS: Record<number, string> = {
-  401: "The transcription service doesn't accept the API key.",
+  401: "The transcription service doesn't accept our key. Ask whoever looks after your workspace.",
   402: "The transcription budget is used up.",
   // OpenRouter also says this when the key's own limit is used up.
-  403: "The transcription service refuses this API key, or the key's limit is used up.",
+  403: "The transcription service refuses our key, or its limit is used up. Ask whoever looks after your workspace.",
   404: "The transcription model isn't available without storing the audio.",
   429: "The transcription service is busy.",
 };
@@ -101,8 +101,11 @@ export function transcriber(
     }
     if (!response.ok) {
       const reason = REASONS[response.status];
+      console.warn(
+        `[power-chat] the transcription service answered ${response.status}`,
+      );
       throw new TranscriptionError(
-        reason ?? `The transcription service answered ${response.status}.`,
+        reason ?? "The transcription service couldn't do it.",
         reason !== undefined,
       );
     }

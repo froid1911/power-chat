@@ -4,10 +4,7 @@
  */
 import { GraphQLError } from "graphql";
 import { MessageBucket } from "../../../document-models/message-bucket/index.js";
-import {
-  ARCHIVE_DRIVE_SLUG,
-  BUCKET_CAPACITY,
-} from "../../../processors/message-index/config.js";
+import { BUCKET_CAPACITY } from "../../../processors/message-index/config.js";
 import type { ChannelGrants } from "../access/channel-grants.js";
 import { ArchiveDeletedError } from "../archive.js";
 import { cache, channelKey, withLock } from "../core/cache.js";
@@ -44,7 +41,7 @@ export class Buckets {
           `[power-chat] couldn't set up the archive drive: ${error.message}`,
         );
         throw new GraphQLError(
-          `Messages can't be stored: Power Chat's archive drive (${ARCHIVE_DRIVE_SLUG}) couldn't be set up. ${error.message}`,
+          "We couldn't set up the place where this chat keeps its messages. Try again in a moment.",
           { extensions: { code: "ARCHIVE_UNAVAILABLE" } },
         );
       });

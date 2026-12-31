@@ -158,7 +158,7 @@ const TIDY_MS = 60 * 60_000;
 const LAST_WAIT_MS = 3_000;
 
 export const OUTGOING_NEEDS_KEY =
-  "This server can't keep addresses and secrets safely yet. Whoever runs it has to set PH_WORKFLOWS_SECRETS_MASTER_KEY.";
+  "Bots that a service answers for aren't set up here yet. Ask whoever looks after your workspace.";
 
 export type OutgoingDeps = Pick<
   WebhookDeps,
@@ -225,7 +225,7 @@ export type OutgoingBy = {
 
 /** Goes on after "This wasn't sent:". */
 const NEVER_SENT: Record<Why, string> = {
-  LATE: "the server was stopped, and then it was too late. Send it again.",
+  LATE: "Power Chat was off, and then it was too late. Send it again.",
   CHANGED: "it was changed before it could go out. Send it again.",
 };
 
@@ -244,7 +244,7 @@ const BOT_DELETED = {
 /** The key that seals addresses is another one than before. */
 const CANT_SEND: Outcome = {
   ...{ is: "refused", status: null },
-  why: "this server can't open the service's address or its secret any more. Whoever made the webhook has to enter them again.",
+  why: "the service's address or its secret can't be opened any more. Whoever made the webhook has to enter them again.",
 };
 /** Why nothing is told of an order: there is nothing left to tell it under. */
 const CHAT_DELETED = "This chat was deleted.";
@@ -783,7 +783,7 @@ export class Outgoing {
         standing !== "ON"
           ? ASLEEP[standing]
           : isPulled(row) && !this.keeping.isOffered
-            ? "This server doesn't check who is writing, so its program gets nothing."
+            ? "Your workspace doesn't check who is writing, so its program gets nothing."
             : channelIds.length === 0 || open.length > 0
               ? null
               : channelIds.some((id) => quietIn(row).includes(id))
@@ -922,7 +922,7 @@ export class Outgoing {
   private assertCanProve(who: OutgoingRow["who"]): void {
     if (who === "EVERYONE" || this.deps.provesPeople()) return;
     throw refused(
-      "This server doesn't check who is writing, so a webhook here can only listen to everyone.",
+      "Your workspace doesn't check who is writing, so a webhook here can only listen to everyone.",
       "NEEDS_SIGN_IN",
     );
   }
@@ -1351,7 +1351,7 @@ export class Outgoing {
     const state = known ?? (await this.deps.chat(row.server_id));
     if (!state) return CHAT_DELETED;
     if (isPulled(row) && !this.keeping.isOffered) {
-      return "This server doesn't check who is writing, so nobody can pick it up.";
+      return "Your workspace doesn't check who is writing, so nobody can pick it up.";
     }
     if (delivery.event === "test") {
       const standing = await standingOf(this.deps, row, state);
@@ -1562,7 +1562,11 @@ export class Outgoing {
     if (result === "SENT") await this.showTaken(row, delivery);
     else {
       const what = tries === 0 ? "This wasn't sent" : "This didn't arrive";
-      const why = reason ?? "";
+      // Which number it was stands with its deliveries, for its maker.
+      const why = (reason ?? "").replace(
+        /^The service answered \d+\.$/,
+        "The service didn't take it.",
+      );
       const text = why.startsWith(UNCLEAR) ? why : `${what}: ${small(why)}`;
       await this.note(row, delivery, text);
     }

@@ -54,6 +54,7 @@ export function rulesFor({
 - Answer the question that you are given, in its language.
 - Be brief: a few sentences, about 1,500 characters at most, and 3,000 for a page. ${tools.has("make_file") ? "Put anything longer into a file with make_file, and say in a sentence or two what is in it." : "Leave out what matters less."}
 - Look things up with your tools before you say that you don't know. If it isn't there, say so plainly.
+- People here don't know words like Switchboard, reactor or HTTP. If something doesn't work, say in their words what you couldn't do and what they can do now.
 - Never make up facts, links, names, quotes or what someone said.
 - When you rely on a message, name it once, at the end of the sentence, like this: [Tom, Tuesday](message:m12). The person and the day in brackets, with the id it has here. Only ids that you were given.
 - ${CLOCK_RULE} Only a tool that prepares a change takes the time in words, as they said it, in the app's time zone. In your answer write the marks that it gives back.

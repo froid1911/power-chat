@@ -89,7 +89,7 @@ const TOO_LATE = "It couldn't go out within 15 minutes.";
 const UNCLEAR = "It isn't clear whether this arrived";
 const LATE = {
   lent: `${UNCLEAR}: it was picked up, and then nobody said that they have it.`,
-  sent: `${UNCLEAR}: the server stopped while it was sent.`,
+  sent: `${UNCLEAR}: Power Chat stopped while it was sent.`,
   waited: TOO_LATE,
 };
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);

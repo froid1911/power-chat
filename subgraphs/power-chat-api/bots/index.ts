@@ -1444,14 +1444,14 @@ export class Bots {
 
   private assertOn(): void {
     if (this.started) return;
-    throw refused("This Switchboard has no bots.", "BOTS_OFF");
+    throw refused("Bots aren't available here yet.", "BOTS_OFF");
   }
 
   private assertKeepsKeys(): Keys {
     this.assertOn();
     if (this.box) return this.box;
     throw refused(
-      "This server can't keep keys safely yet. Whoever runs it has to set PH_WORKFLOWS_SECRETS_MASTER_KEY.",
+      "Keys can't be kept safely here yet. Ask whoever looks after your workspace.",
       "KEYS_OFF",
     );
   }

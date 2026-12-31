@@ -77,7 +77,7 @@ describe("who may ban whom, by the drive", () => {
     );
     expect(driveRefusal(editor, manager, "Cleo")).toMatch(/can manage/);
     expect(driveRefusal(manager, owner, "Cleo")).toMatch(/owns this chat/);
-    expect(driveRefusal(owner, root, "Cleo")).toMatch(/runs this Switchboard/);
+    expect(driveRefusal(owner, root, "Cleo")).toMatch(/runs your workspace/);
   });
   it("counts what an open drive lets everyone do for nobody", () => {
     const open = (more: Partial<DriveStanding> = {}) =>

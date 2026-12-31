@@ -1022,7 +1022,7 @@ describe("a ban", () => {
       world.state(),
     );
     expect(effect.drive).toBe("STAYS_SWITCHBOARD");
-    expect(effect.refused).toMatch(/runs this Switchboard/);
+    expect(effect.refused).toMatch(/runs your workspace/);
   });
 
   it("says beforehand what it will do", async () => {

@@ -66,7 +66,7 @@ const RESTS: ReadonlySet<WhyNot | null> = new Set(["PAUSED", "NO_SIGN_IN"]);
 const WHY: Record<WhyNot, string> = {
   SWITCHED_OFF: "whoever runs it switched that off.",
   PAUSED: "it is paused.",
-  NO_SIGN_IN: "this server doesn't check any more who is writing.",
+  NO_SIGN_IN: "your workspace doesn't check any more who is writing.",
   MAKER_GONE:
     "whoever ran it is no longer an administrator, or can't open this chat any more.",
   OTHER_OWNER: "somebody else runs it now.",

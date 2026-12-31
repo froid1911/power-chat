@@ -145,7 +145,7 @@ export async function checkedAddress(
   } catch (error) {
     throw bad(
       error instanceof NotAllowed
-        ? "This address can't be used. It has to begin with https://, be public, have no password in it, and no unusual port below 1024. Whoever runs this server can allow a service in its own network with POWER_CHAT_WEBHOOK_HOSTS."
+        ? "This address can't be used. It has to begin with https://, be public, have no password in it, and no unusual port below 1024. Whoever looks after your workspace can allow a service in its own network."
         : "This address can't be found. Check it for typing mistakes.",
     );
   }

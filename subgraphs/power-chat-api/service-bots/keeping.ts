@@ -99,7 +99,7 @@ export class Keeping {
   assertProved({ proved }: Pick<OutgoingBy, "proved">): void {
     if (!this.isOffered) {
       throw refused(
-        "This server doesn't check who is writing, so there are no keys here.",
+        "Your workspace doesn't check who is writing, so there are no keys here.",
         "NEEDS_SIGN_IN",
       );
     }

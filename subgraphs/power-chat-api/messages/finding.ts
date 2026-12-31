@@ -159,7 +159,7 @@ export class Finding {
   ): Promise<MessageDto> {
     const message = await this.findMessage(messageId);
     if (!message || message.serverId !== serverId) {
-      throw new GraphQLError("No message of this server has this id.", {
+      throw new GraphQLError("This message isn't here any more.", {
         extensions: { code: "MESSAGE_NOT_FOUND" },
       });
     }

@@ -64,7 +64,7 @@ const MOST_ANEW = 2;
 const WAITS_MS = [1_000, 20_000, 60_000];
 
 const NO_ANSWER = "No answer came.";
-export const RESTARTED = "The server was restarted meanwhile.";
+export const RESTARTED = "Power Chat was restarted meanwhile.";
 export const NOT_OPEN = "Something it had read isn't open here any more.";
 
 export const cardIdOf = (taskId: string) =>

@@ -111,7 +111,7 @@ export function driveRefusal(
       ? `could ${what} this chat's drive before the ban`
       : `can ${what} this chat's drive`;
   const why = target.runsSwitchboard
-    ? `${name} runs this Switchboard`
+    ? `${name} runs your workspace`
     : target.owner
       ? `${name} owns this chat's drive`
       : `${name} ${does(target.level ? VERB[target.level] : "open")} and you can't`;

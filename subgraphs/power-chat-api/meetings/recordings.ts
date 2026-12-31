@@ -311,7 +311,7 @@ export class Recordings {
     windowId: string,
   ) {
     if (!this.canRecord()) {
-      throw new GraphQLError("Recording isn't set up on this Switchboard.", {
+      throw new GraphQLError("Recording isn't set up here yet.", {
         extensions: { code: "RECORDING_OFF" },
       });
     }

@@ -19,8 +19,7 @@ export function serverTemplate(name: string, owner: ServerOwner) {
   return [
     actions.setServerProfile({
       name,
-      description:
-        "Built on Powerhouse. Messages stream into bucket documents.",
+      description: "A place to talk, share and decide together.",
       iconColor: "#8b5cf6",
       iconEmoji: "⚡",
     }),
@@ -61,7 +60,7 @@ export function serverTemplate(name: string, owner: ServerOwner) {
       name: "general",
       kind: "TEXT",
       categoryId: text,
-      topic: "Say hi. Every message here is an operation in a bucket document.",
+      topic: "Say hi. This channel is for everyone.",
     }),
     actions.addChannel({
       id: generateId(),

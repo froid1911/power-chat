@@ -131,7 +131,7 @@ export class MeetingVaults {
     // Where anyone may claim to be anyone, so could who fetches the text.
     if (!this.deps.callers.checksIdentity()) {
       throw new GraphQLError(
-        "This Switchboard doesn't check who is who, so meetings stay here.",
+        "Your workspace doesn't check who is who, so meetings stay here.",
         { extensions: { code: "RECORDING_OFF" } },
       );
     }

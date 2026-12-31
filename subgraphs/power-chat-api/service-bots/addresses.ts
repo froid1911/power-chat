@@ -65,7 +65,7 @@ const ENDED = {
     "It isn't clear whether this arrived: the bot got another address meanwhile.",
 };
 const NO_SIGN_IN =
-  "This server doesn't check who is writing, so no bot can have an address of its own here.";
+  "Your workspace doesn't check who is writing, so no bot can have an address of its own here.";
 
 export class ServiceAddresses extends Intake<AddressHook> {
   protected readonly family = "bot-addresses";
@@ -261,7 +261,7 @@ export class ServiceAddresses extends Intake<AddressHook> {
       const row = await this.parts.own(db, by.serverId, webhookId);
       if (row.made_by !== by.actor) throw notYours();
       if (!this.isOn) {
-        throw refused("This Switchboard can't take webhooks.", "WEBHOOKS_OFF");
+        throw refused("Webhooks aren't available here yet.", "WEBHOOKS_OFF");
       }
       const found = await addressOf(db, webhookId);
       const isTheirs = found?.by_id === by.actor;

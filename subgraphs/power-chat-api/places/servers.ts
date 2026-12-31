@@ -44,7 +44,7 @@ export class Servers {
       };
     }
     if (!ChatServer.utils.isDocumentOfType(document)) {
-      throw new GraphQLError("The document is not a chat server.", {
+      throw new GraphQLError("This isn't a chat.", {
         extensions: { code: "NOT_A_CHAT_SERVER" },
       });
     }

@@ -306,7 +306,7 @@ export class Webhooks extends Intake<WebhookRow> {
 
   private assertOn(): IWebhookEndpoints {
     if (this.endpoints) return this.endpoints;
-    throw new GraphQLError("This Switchboard can't take webhooks.", {
+    throw new GraphQLError("Webhooks aren't available here yet.", {
       extensions: { code: "WEBHOOKS_OFF" },
     });
   }

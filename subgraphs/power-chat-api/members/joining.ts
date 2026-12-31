@@ -14,7 +14,6 @@ import {
   RESERVED_NAME_KEYS,
 } from "../../../document-models/chat-server/v2/names.js";
 import { driveIconToSet } from "../../../editors/power-chat/kit/app-icon.js";
-import { ARCHIVE_DRIVE_SLUG } from "../../../processors/message-index/config.js";
 import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
 import type { Standing } from "../access/standing.js";
@@ -98,7 +97,7 @@ export class Joining {
             `[power-chat] couldn't set up the archive drive: ${error.message}`,
           );
           throw new GraphQLError(
-            `Power Chat couldn't set up its archive drive (${ARCHIVE_DRIVE_SLUG}): ${error.message}`,
+            "We couldn't set up the place where this chat keeps its messages. Try again in a moment.",
             { extensions: { code: "ARCHIVE_UNAVAILABLE" } },
           );
         });

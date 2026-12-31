@@ -1451,7 +1451,7 @@ describe("a task and its server", () => {
       await other.settled();
       expect(await w.task()).toMatchObject({
         state: "FAILED",
-        ended_why: "The server was restarted meanwhile.",
+        ended_why: "Power Chat was restarted meanwhile.",
       });
       expect(await w.result()).toBe("FAILED");
       expect(w.asked).toHaveLength(1);

@@ -117,7 +117,7 @@ export class Access {
       driveId as Parameters<typeof this.deps.authorizationService.canRead>[0],
       request.user?.address,
     );
-    if (!canRead) throw new ForbiddenError("to read this document");
+    if (!canRead) throw new ForbiddenError("to open this drive");
   }
 
   /**

@@ -613,7 +613,7 @@ describe("a message that doesn't arrive", () => {
     expect(messages()[1]).toMatchObject({
       authorId: `webhook:${id}`,
       replyToId: message.id,
-      content: "This didn't arrive: the service answered 500.",
+      content: "This didn't arrive: the service didn't take it.",
     });
     await later(3_600_000);
     expect(to.got).toHaveLength(4);
@@ -632,7 +632,7 @@ describe("a message that doesn't arrive", () => {
     await later(3_600_000);
     expect(to.got).toHaveLength(2);
     expect(messages().filter(({ replyToId }) => replyToId)).toMatchObject([
-      { content: "This didn't arrive: the service answered 404." },
+      { content: "This didn't arrive: the service didn't take it." },
       {
         content:
           "This didn't arrive: the service sent it on to another address, which isn't followed.",
@@ -695,7 +695,7 @@ describe("a message that doesn't arrive", () => {
     expect(to.got).toHaveLength(1);
     expect(await deliveries(id)).toMatchObject([{ result: "FAILED" }]);
     expect(messages().at(-1)?.content).toBe(
-      "This didn't arrive: the service answered 503.",
+      "This didn't arrive: the service didn't take it.",
     );
   });
 
