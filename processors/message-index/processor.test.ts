@@ -20,6 +20,7 @@ import { Conversation } from "../../document-models/conversation/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { MessageIndex } from "./processor.js";
 import type { DB } from "./schema.js";
+import { indexTrouble } from "./trouble.js";
 
 const driveId = "archive-drive";
 const AT = "2026-12-21T10:00:00.000Z";
@@ -962,6 +963,38 @@ describe("message index restarts", () => {
       (await store.selectFrom("buckets").selectAll().executeTakeFirstOrThrow())
         .message_count,
     ).toBe(3);
+  });
+
+  it("says why it failed for good, and takes what it missed at the next start", async () => {
+    const { start, log, view, messages, advance } = await setup();
+    const processor = await start("2");
+    await processor.recovery;
+    expect(indexTrouble()).toBeUndefined();
+    advance(4);
+    const { exists } = view;
+    view.exists = () => Promise.reject(new Error("the disk is full"));
+    const warn = vi.spyOn(console, "warn").mockReturnValue();
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      // It lacks the one before this, and can't look for it.
+      const failed = expect(processor.onOperations([log[3]])).rejects.toThrow(
+        "the disk is full",
+      );
+      for (let s = 0; s < 80; s++) await vi.advanceTimersByTimeAsync(10_000);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+      warn.mockRestore();
+    }
+    expect(indexTrouble()).toContain("the disk is full");
+    expect(await messages()).toHaveLength(1);
+    await processor.onDisconnect();
+    // Nothing comes from the host here: it looks for itself.
+    view.exists = exists;
+    const next = await start("2.0.1");
+    await next.recovery;
+    expect(await messages()).toHaveLength(3);
+    await next.onDisconnect();
   });
 
   it("recovers both sides of an unstorable reaction without publishing a partial batch", async () => {

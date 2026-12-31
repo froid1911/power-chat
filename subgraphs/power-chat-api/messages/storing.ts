@@ -202,6 +202,9 @@ export class MessageStore {
           id,
           channelId,
           people: conversation?.participants.map((p) => p.id) ?? null,
+          ...(outcome?.index === undefined
+            ? {}
+            : { at: { documentId: slot.bucketId, position: outcome.index } }),
         });
         publish({
           kind: "MESSAGE_CREATED",

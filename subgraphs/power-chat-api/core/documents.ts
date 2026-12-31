@@ -15,7 +15,8 @@ export function rejection(outcome: unknown): Error {
   );
 }
 
-export type Outcome = { kind: string; message?: string };
+/** `index`: where the operation is in its document. */
+export type Outcome = { kind: string; message?: string; index?: number };
 
 /** What became of each action of a job. */
 export function outcomesOf(job: unknown): Outcome[] {

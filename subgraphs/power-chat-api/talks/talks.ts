@@ -227,6 +227,7 @@ export class Talks {
         channelId: id,
         // The other one hears of it with the first message.
         people: direct ? [actor] : participants.map((p) => p.id),
+        at: { documentId: id, position: 0 },
       });
       if (direct) await keepDirectPair(personal, key, id, gone);
       await openConversation(personal, actor, id);

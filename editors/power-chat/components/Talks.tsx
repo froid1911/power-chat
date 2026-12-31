@@ -19,6 +19,7 @@ import { isBot } from "../lib/bots.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { muteLabel } from "../lib/push.js";
+import { MAY_BE_MISSING, useIndexStopped } from "../lib/use-index-stopped.js";
 import { useSwipe } from "../lib/swipe.js";
 import {
   botsIn,
@@ -99,6 +100,20 @@ function TalkAvatar({
 
 // ── the list ──────────────────────────────────────────────────────────────
 
+function CatchingUpLine() {
+  const hasStopped = useIndexStopped();
+  return (
+    <p
+      role="status"
+      className={`px-2 pb-1 text-[12.5px] ${hasStopped ? "text-[var(--pc-text-2)]" : "text-[var(--pc-text-3)]"}`}
+    >
+      {hasStopped
+        ? MAY_BE_MISSING
+        : "Catching up. More will appear shortly; nothing is lost."}
+    </p>
+  );
+}
+
 export function TalkList({
   talks,
   catchingUp,
@@ -134,14 +149,7 @@ export function TalkList({
           <PlusIcon size={15} />
         </IconButton>
       </div>
-      {catchingUp && (
-        <p
-          role="status"
-          className="px-2 pb-1 text-[12.5px] text-[var(--pc-text-3)]"
-        >
-          Catching up. More will appear shortly; nothing is lost.
-        </p>
-      )}
+      {catchingUp && <CatchingUpLine />}
       {shown.map((talk) => {
         const active = talk.id === openId;
         const waiting = talk.unread > 0 && !active;

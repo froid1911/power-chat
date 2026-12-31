@@ -50,6 +50,7 @@ import { useTicking } from "../lib/ticking.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { replies } from "../lib/drafts.js";
 import { useUploads } from "../lib/uploads.js";
+import { MAY_BE_MISSING, useIndexStopped } from "../lib/use-index-stopped.js";
 import { usePins } from "../lib/use-pins.js";
 import { newestShown, type OnScreen } from "../lib/use-read-marks.js";
 import {
@@ -1368,6 +1369,16 @@ export function SkeletonRows({ count = 3 }: { count?: number }) {
 
 /** Stored messages the server can't list yet, as after an update. */
 function CatchingUpNote() {
+  if (useIndexStopped()) {
+    return (
+      <p
+        role="status"
+        className="mx-4 mb-2 shrink-0 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-3 py-2 text-[13px] text-[var(--pc-text)] max-md:mx-2!"
+      >
+        {MAY_BE_MISSING}
+      </p>
+    );
+  }
   return (
     <p
       role="status"

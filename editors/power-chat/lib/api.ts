@@ -2090,6 +2090,14 @@ export class ChatApi {
     return data.powerChatConversationsCatchingUp;
   }
 
+  /** Whether new messages may stay out of the list for good; see `catchingUp`. */
+  async indexStopped(): Promise<boolean> {
+    const data = await this.call<{ powerChatIndexStopped: boolean }>(
+      `{ powerChatIndexStopped }`,
+    );
+    return data.powerChatIndexStopped;
+  }
+
   /** When a server said that it doesn't know whom a call reached. */
   private noReachAt = -Infinity;
 
