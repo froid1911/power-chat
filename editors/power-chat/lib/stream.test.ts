@@ -258,3 +258,76 @@ it("stays where it is in a page that is only hidden", async () => {
   expect(connections[0].signal.aborted).toBe(false);
   stop();
 });
+
+/** Nothing ran in the page for so long: an iPhone stops an app that is left. */
+const standStill = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+it("doesn't trust a connection that may have died while the page stood still, however short that was", async () => {
+  const { open, connections } = server();
+  const page = pageOf();
+  const stop = keepStream(
+    open,
+    () => {},
+    () => {},
+    page,
+  );
+  await settle();
+  vi.advanceTimersByTime(4_000);
+  connections[0].say(":\n\n");
+  await settle();
+  standStill(10_000);
+  page.document.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+  expect(connections[0].signal.aborted).toBe(true);
+  expect(open).toHaveBeenCalledTimes(2);
+  // The new one is fine.
+  vi.advanceTimersByTime(5_000);
+  page.document.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+  expect(open).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+it("knows that the page stood still also when its clock goes on before it is seen", async () => {
+  const { open } = server();
+  const page = pageOf();
+  const stop = keepStream(
+    open,
+    () => {},
+    () => {},
+    page,
+  );
+  await settle();
+  standStill(10_000);
+  vi.advanceTimersByTime(5_000);
+  await settle();
+  expect(open).toHaveBeenCalledTimes(1);
+  page.window.dispatchEvent(new Event("pageshow"));
+  await settle();
+  expect(open).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+it("keeps the connection of a page that was out of sight for a moment and went on", async () => {
+  const { open, connections } = server();
+  const page = pageOf();
+  const stop = keepStream(
+    open,
+    () => {},
+    () => {},
+    page,
+  );
+  await settle();
+  page.document.hidden = true;
+  page.document.dispatchEvent(new Event("visibilitychange"));
+  for (let i = 0; i < 3; i++) {
+    await vi.advanceTimersByTimeAsync(10_000);
+    connections[0].say(":\n\n");
+    await settle();
+  }
+  page.document.hidden = false;
+  page.document.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+  expect(open).toHaveBeenCalledTimes(1);
+  stop();
+});

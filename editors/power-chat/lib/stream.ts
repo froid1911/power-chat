@@ -14,6 +14,13 @@ const CHECK_MS = 5_000;
 const SILENT_MS = 30_000;
 /** Back in view, a page doesn't wait for a connection that missed a turn. */
 const DOUBTFUL_MS = 15_000;
+/**
+ * Two looks further apart than this: nothing ran in the page meanwhile. An
+ * iPhone stops an app soon after it is left and says nothing of it ("freeze"
+ * is only told by Chrome). What connection is left then may be dead, and
+ * would look fine until it has been silent for too long.
+ */
+const STOOD_STILL_MS = CHECK_MS + 3_000;
 /** After one that lasted this long, the next try is made at once. */
 const GOOD_MS = 10_000;
 const FIRST_PAUSE_MS = 1_000;
@@ -37,10 +44,13 @@ export function keepStream(
   let resume: (() => void) | undefined;
   let asleep = false;
   let wake: (() => void) | undefined;
+  let looked = Date.now();
+  let stoodStill = false;
 
   const read = async () => {
     connection = new AbortController();
     heard = Date.now();
+    stoodStill = false;
     const response = await open(connection.signal);
     if (!response.ok || !response.body) {
       throw new Error(String(response.status));
@@ -118,17 +128,25 @@ export function keepStream(
     asleep = false;
     wake?.();
   };
+  const notice = () => {
+    const now = Date.now();
+    if (now - looked > STOOD_STILL_MS) stoodStill = true;
+    looked = now;
+  };
   const look = () => {
+    notice();
     if (page.document.hidden) return;
     // Seen again without having been told that the sleep is over.
     wakeUp();
     if (resume) resume();
-    else if (Date.now() - heard > DOUBTFUL_MS) connection.abort();
+    else if (stoodStill || Date.now() - heard > DOUBTFUL_MS) connection.abort();
   };
   const timer = setInterval(() => {
+    notice();
     if (Date.now() - heard > SILENT_MS) connection.abort();
   }, CHECK_MS);
   page.window.addEventListener("online", look);
+  page.window.addEventListener("pageshow", look);
   page.document.addEventListener("visibilitychange", look);
   page.document.addEventListener("freeze", sleep);
   page.document.addEventListener("resume", wakeUp);
@@ -137,6 +155,7 @@ export function keepStream(
     stopped = true;
     clearInterval(timer);
     page.window.removeEventListener("online", look);
+    page.window.removeEventListener("pageshow", look);
     page.document.removeEventListener("visibilitychange", look);
     page.document.removeEventListener("freeze", sleep);
     page.document.removeEventListener("resume", wakeUp);
