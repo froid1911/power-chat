@@ -71,6 +71,26 @@ it("keeps the space of a heading that follows a block of code", () => {
   expect(edges("## B\n\ntext\n```\ncode\n```")).toEqual([starts]);
 });
 
+it("keeps each screen's heading sharp on an iPhone, and changes it nowhere else", () => {
+  const plain = readdirSync(COMPONENTS)
+    // A file opens in a box of its own, which is fixed.
+    .filter((file) => file.endsWith(".tsx") && file !== "FileDialog.tsx")
+    .flatMap((file) =>
+      [
+        ...readFileSync(new URL(file, COMPONENTS), "utf-8").matchAll(
+          /<header className="([^"]*)"/g,
+        ),
+      ].flatMap(([, name]) =>
+        name.split(" ").includes("pc-head") ? [] : [`${file}: ${name}`],
+      ),
+    );
+  expect(plain).toEqual([]);
+
+  const rules = STYLE.replace(/\s+/g, " ").split(".pc-head {");
+  expect(rules).toHaveLength(2);
+  expect(rules[0]).toMatch(/@supports \(-webkit-touch-callout: none\) \{ $/);
+});
+
 it("ends endless animations for those who asked for less motion", () => {
   const [, rules] =
     /\.pc-root \*::after \{([^}]*animation-duration: 1ms[^}]*)\}/.exec(STYLE) ??

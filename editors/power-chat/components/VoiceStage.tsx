@@ -839,7 +839,7 @@ export function VoiceStage({
         </button>
       )}
       {!inTalk && (
-        <header className="flex h-14 shrink-0 items-center gap-3 max-md:gap-2! border-b border-black/30 px-4 max-md:px-2!">
+        <header className="pc-head flex h-14 shrink-0 items-center gap-3 max-md:gap-2! border-b border-black/30 px-4 max-md:px-2!">
           {onOpenNav && <MenuButton onClick={onOpenNav} />}
           <span
             className={`shrink-0 text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}

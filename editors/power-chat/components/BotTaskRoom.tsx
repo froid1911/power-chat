@@ -152,7 +152,7 @@ export function BotTaskRoom({
           : "absolute inset-0 z-30"
       }`}
     >
-      <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-black/25 py-1 pr-2 pl-4 max-md:pl-1!">
+      <header className="pc-head flex min-h-14 shrink-0 items-center gap-1 border-b border-black/25 py-1 pr-2 pl-4 max-md:pl-1!">
         {!roomy && (
           <IconButton
             label="Back to the chat"

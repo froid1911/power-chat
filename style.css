@@ -61,6 +61,22 @@
     height: 100dvh !important;
   }
 
+  /* iOS 27 blurs and pales what lies at the upper edge of a page, unless it is
+     sticky and has a colour, which iOS then also puts behind the clock. Nothing
+     moves by it, as nothing around a heading scrolls. Only the heading, never a
+     box as high as the page: of that, iOS keeps the colour it saw there first,
+     even another app's. What opens in a heading (z-50) has to lie over the
+     messages, and the menu (z-40) and its shade (z-30, later in the page) over
+     the heading. Only iPhones and iPads know -webkit-touch-callout. */
+  @supports (-webkit-touch-callout: none) {
+    .pc-head {
+      position: sticky !important;
+      top: 0;
+      z-index: 30;
+      background-color: inherit;
+    }
+  }
+
   /* On a phone a pull downwards loads all of Connect again. Not where the
      profile has Reload instead, nor during a call. Chromium takes this from
      <body>, others from <html>. */
