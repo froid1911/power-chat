@@ -92,7 +92,7 @@ export function SearchPanel({
           <CloseIcon size={18} />
         </IconButton>
       </div>
-      <div className="pc-scroll flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="pc-scroll flex-1 space-y-2 overflow-y-auto p-3 max-md:pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-1rem))]!">
         {error && <p className="text-sm text-[var(--pc-danger)]">{error}</p>}
         {result?.messages.length === 0 && (
           <p className="px-1 text-[14px] text-[var(--pc-text-2)]">

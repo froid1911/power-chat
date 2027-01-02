@@ -117,8 +117,16 @@
         pointer-events: none;
       }
     }
-    [data-power-chat-full] [data-connect-sidebar] ~ * .pc-root {
+    /* The room for the phone's own line, in the colour of the screen it is
+       under. An iPhone keeps 34 points free, more than its line needs, which
+       ends 13 above the edge. Only iOS has -webkit-touch-callout. */
+    [data-power-chat-full] [data-connect-sidebar] ~ * .pc-low {
       padding-bottom: env(safe-area-inset-bottom);
+    }
+    @supports (-webkit-touch-callout: none) {
+      [data-power-chat-full] [data-connect-sidebar] ~ * .pc-low {
+        padding-bottom: max(0px, calc(env(safe-area-inset-bottom) - 1.25rem));
+      }
     }
     /* With its row above, Connect keeps the edges of the screen free itself:
        the upper one in the row, the lower one under the page. */

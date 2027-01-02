@@ -91,6 +91,20 @@ it("keeps each screen's heading sharp on an iPhone, and changes it nowhere else"
   expect(rules[0]).toMatch(/@supports \(-webkit-touch-callout: none\) \{ $/);
 });
 
+it("leaves room for a phone's own line in the colour of each screen", () => {
+  // On .pc-root it is a strip of another colour under the message field.
+  expect(STYLE).not.toMatch(/\.pc-root \{\s*padding-bottom/);
+  for (const [file, times] of [
+    ["ChatView.tsx", 1],
+    ["Returning.tsx", 1],
+    ["BotTaskRoom.tsx", 1],
+    ["VoiceStage.tsx", 2],
+  ] as const)
+    expect(
+      readFileSync(new URL(file, COMPONENTS), "utf-8").split('"pc-low '),
+    ).toHaveLength(times + 1);
+});
+
 it("ends endless animations for those who asked for less motion", () => {
   const [, rules] =
     /\.pc-root \*::after \{([^}]*animation-duration: 1ms[^}]*)\}/.exec(STYLE) ??

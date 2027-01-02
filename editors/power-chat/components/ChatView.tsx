@@ -831,7 +831,7 @@ export function ChatView({
 
   const chat = (
     <section
-      className="relative flex min-w-0 flex-1 flex-col bg-[var(--pc-chat)]"
+      className="pc-low relative flex min-w-0 flex-1 flex-col bg-[var(--pc-chat)]"
       aria-label={label}
       // What is written here stays, and nobody tabs into what is covered.
       inert={roomCovers || undefined}

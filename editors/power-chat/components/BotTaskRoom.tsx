@@ -149,7 +149,7 @@ export function BotTaskRoom({
       className={`pc-panel-in flex min-w-0 flex-col bg-[var(--pc-side)] outline-none! ${
         roomy
           ? "w-[400px] shrink-0 border-l border-black/25"
-          : "absolute inset-0 z-30"
+          : "pc-low absolute inset-0 z-30"
       }`}
     >
       <header className="pc-head flex min-h-14 shrink-0 items-center gap-1 border-b border-black/25 py-1 pr-2 pl-4 max-md:pl-1!">

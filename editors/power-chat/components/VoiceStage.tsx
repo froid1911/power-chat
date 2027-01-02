@@ -814,9 +814,9 @@ export function VoiceStage({
     <section
       className={`flex min-w-0 flex-col bg-[#15121e] ${
         !inTalk
-          ? "flex-1"
+          ? "pc-low flex-1"
           : inTalk.large
-            ? "absolute inset-x-0 bottom-0 top-14 z-30"
+            ? "pc-low absolute inset-x-0 bottom-0 top-14 z-30"
             : "relative h-[clamp(280px,46%,520px)] shrink-0 border-b border-black/30"
       }`}
       aria-label={

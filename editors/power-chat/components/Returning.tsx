@@ -28,7 +28,7 @@ export function Returning({
   }, []);
   return (
     // Sideways moves are ours here too: a swipe brings the channels in.
-    <div className="flex min-w-0 flex-1 touch-pan-y flex-col bg-[var(--pc-chat)]">
+    <div className="pc-low flex min-w-0 flex-1 touch-pan-y flex-col bg-[var(--pc-chat)]">
       <header className="pc-head flex h-14 shrink-0 items-center border-b border-black/25 px-4 max-md:px-2!">
         <MenuButton onClick={onOpenNav} />
       </header>
