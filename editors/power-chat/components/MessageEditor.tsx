@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { isHandheld } from "../lib/active.js";
 import { isForWord, isSendKey } from "../lib/enter.js";
+import { write } from "../lib/keyboard.js";
 import { useEmoticons } from "../lib/use-emoticons.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 
@@ -27,7 +28,7 @@ export function MessageEditor({
 
   useEffect(() => {
     const el = ref.current;
-    el?.focus();
+    write(el);
     el?.setSelectionRange(el.value.length, el.value.length);
   }, []);
 

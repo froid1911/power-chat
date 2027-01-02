@@ -47,6 +47,15 @@ export function restoreRow(
   list.scrollTop += now - offset;
 }
 
+/** Scrolls a list, and nothing around it, until something in it is in sight. */
+export function keepInside(list: HTMLElement, what: Element): void {
+  const { top, bottom } = what.getBoundingClientRect();
+  const box = list.getBoundingClientRect();
+  if (top < box.top) list.scrollTop += top - box.top;
+  else if (bottom > box.bottom)
+    list.scrollTop += Math.min(bottom - box.bottom, top - box.top);
+}
+
 const EDGE_PX = 8;
 
 /**

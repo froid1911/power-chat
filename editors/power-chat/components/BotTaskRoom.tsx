@@ -28,6 +28,7 @@ import { inGallery } from "../lib/file-kinds.js";
 import { dayKey, renderMessage, shortTime, stamp } from "../lib/format.js";
 import { useKeepsFocus } from "../lib/keep-focus.js";
 import { followsEnd, watchSizes } from "../lib/keep-place.js";
+import { fitText } from "../lib/keyboard.js";
 import type { Mentioned } from "../lib/mentions.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
 import { useBotFaces, useNames } from "../lib/profiles.js";
@@ -620,10 +621,7 @@ function Foot({
   const [sending, setSending] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    if (ref.current) fitText(ref.current, 160);
   }, [text]);
   if (isOver(task))
     return (

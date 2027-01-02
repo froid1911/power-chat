@@ -261,12 +261,11 @@ it("shows the message that one changes when a phone's keyboard comes for it", ()
   /** Where the message stands on the screen. */
   let top = 600;
   const field = {
-    scrollIntoView: vi.fn(),
     getBoundingClientRect: () => ({ top, bottom: top + 80 }),
   };
   const list = {
     ...{ clientHeight: 700, scrollTop: 0, scrollHeight: 3000 },
-    getBoundingClientRect: () => ({ top: 60 }),
+    getBoundingClientRect: () => ({ top: 60, bottom: 60 + list.clientHeight }),
   };
   now.list = Object.assign(list, { querySelector: () => field });
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
@@ -274,15 +273,15 @@ it("shows the message that one changes when a phone's keyboard comes for it", ()
   const { leave } = open();
   // The message grows with its text: nothing goes out of sight for that.
   now.sized();
-  expect(field.scrollIntoView).not.toHaveBeenCalled();
+  const END = list.scrollTop;
   list.clientHeight = 412;
   now.sized();
-  expect(field.scrollIntoView).toHaveBeenCalledOnce();
+  expect(list.scrollTop - END).toBe(208);
   // Who scrolled away from it to read stays there, whatever takes room.
   top = -300;
   list.clientHeight = 380;
   now.sized();
-  expect(field.scrollIntoView).toHaveBeenCalledOnce();
+  expect(list.scrollTop).toBe(END);
   leave();
 });
 

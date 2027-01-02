@@ -31,6 +31,7 @@ import {
   watchSizes,
   cardAnchor,
   inSight,
+  keepInside,
   restoreRow,
   showsEnd,
 } from "../lib/keep-place.js";
@@ -412,8 +413,9 @@ export function ChatView({
       height = box.clientHeight;
       keepPlace();
       // A phone's keyboard came for a message that is being changed. Whoever
-      // scrolled away from it stays where they read.
-      if (field && seen) field.scrollIntoView({ block: "nearest" });
+      // scrolled away from it stays where they read. Only the list moves: an
+      // iPhone would move the whole page too.
+      if (field && seen) keepInside(box, field);
     });
   }, [keepPlace]);
   // A step back in the history, as when a picture is closed, puts every list

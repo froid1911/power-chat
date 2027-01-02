@@ -14,7 +14,7 @@ import { isForWord, isSendKey } from "../lib/enter.js";
 import { after, prompts } from "../lib/prompts.js";
 import { useEmoticons } from "../lib/use-emoticons.js";
 import { watchSizes } from "../lib/keep-place.js";
-import { showCaret } from "../lib/keyboard.js";
+import { fitText, showCaret, write } from "../lib/keyboard.js";
 import { isWholePage } from "../lib/message-text.js";
 import { useNames } from "../lib/profiles.js";
 import { activeMention, insertMention } from "../lib/mentions.js";
@@ -128,15 +128,12 @@ export function Composer({
   const answering = useRef(replyTo);
   useEffect(() => {
     // Not for one kept from before: on a phone the keyboard would come up.
-    if (replyTo && replyTo !== answering.current) ref.current?.focus();
+    if (replyTo && replyTo !== answering.current) write(ref.current);
     answering.current = replyTo;
   }, [replyTo]);
 
   useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "0px";
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+    if (ref.current) fitText(ref.current, 240);
   }, [text]);
   useEffect(() => {
     const el = ref.current;
@@ -194,7 +191,7 @@ export function Composer({
     const at = pendingCaret.current;
     if (!el || at === null) return;
     pendingCaret.current = null;
-    el.focus();
+    write(el);
     el.setSelectionRange(at, at);
   }, [text]);
 
@@ -209,7 +206,7 @@ export function Composer({
       setText(next);
       setCaret(next.length);
       // The same words again change nothing, but the box takes the keyboard.
-      el.focus();
+      write(el);
     }, chat);
   }, [disabledReason, chat]);
 
@@ -400,7 +397,7 @@ export function Composer({
                 onChange={(e) => {
                   uploads.add([...(e.target.files ?? [])]);
                   e.target.value = "";
-                  ref.current?.focus();
+                  write(ref.current);
                 }}
               />
             </>
@@ -521,7 +518,7 @@ export function Composer({
                   onPick={(gif) => {
                     setPickingGif(null);
                     onSendGif(gif);
-                    ref.current?.focus();
+                    write(ref.current);
                   }}
                   onClose={() => setPickingGif(null)}
                 />
@@ -550,7 +547,7 @@ export function Composer({
               onPick={(emoji) => {
                 insertEmoji(emoji);
                 setPicking(null);
-                ref.current?.focus();
+                write(ref.current);
               }}
               onClose={() => setPicking(null)}
             />

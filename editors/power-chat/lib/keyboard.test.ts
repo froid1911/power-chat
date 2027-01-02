@@ -1,6 +1,12 @@
 /** What a phone's keyboard does to the page of the chat, and to a menu. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { makeRoom, showCaret, watchPage } from "./keyboard.js";
+import {
+  fitPage,
+  fitText,
+  makeRoom,
+  showCaret,
+  watchPage,
+} from "./keyboard.js";
 
 const CONNECTS = "width=device-width, initial-scale=1";
 const meta = { content: CONNECTS };
@@ -156,4 +162,142 @@ it("closes a menu when a phone is turned, and with every resize on a computer", 
   resize(866, 700);
   expect(onComputer.gone).toHaveBeenCalledTimes(1);
   onComputer.stop();
+});
+
+/** A phone of Apple's, with the chat open: a heading, a list and a field. */
+function onIPhone() {
+  vi.stubGlobal("CSS", { supports: () => true });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("getComputedStyle", (el: { overflowY?: string }) => ({
+    overflowY: el.overflowY ?? "visible",
+  }));
+  const seen = Object.assign(new EventTarget(), {
+    ...{ height: 812, offsetTop: 0, scale: 1 },
+  });
+  const scrollTo = vi.fn(() => (seen.offsetTop = 0));
+  Object.assign(view, { innerWidth: 402, innerHeight: 812 });
+  Object.assign(view, { visualViewport: seen, scrollTo });
+  const style = new Map<string, string>();
+  const has = new Set<string>();
+  const part = (more: object) => ({
+    ...{ scrollTop: 0, scrollHeight: 50, clientHeight: 50, parentElement: box },
+    ...{ closest: () => null, matches: () => false },
+    ...more,
+  });
+  const box = {
+    style: {
+      setProperty: (name: string, value: string) => style.set(name, value),
+      removeProperty: (name: string) => style.delete(name),
+    },
+    contains: (at: unknown) => at !== null,
+    toggleAttribute: (name: string, on: boolean) =>
+      on ? has.add(name) : has.delete(name),
+    removeAttribute: (name: string) => has.delete(name),
+  };
+  const focus = vi.fn(() => Object.assign(page, { activeElement: field }));
+  const field = part({
+    ...{ matches: () => true, focus },
+    closest: (what: string) => (what.includes("textarea") ? field : null),
+    getBoundingClientRect: () => ({ bottom: 762 }),
+  });
+  const list = { overflowY: "auto", scrollHeight: 3000, clientHeight: 300 };
+  return {
+    ...{ seen, scrollTo, style, has, focus, field },
+    ...{ heading: part({}), list: part(list), leave: fitPage(box as never) },
+    shows(height: number) {
+      seen.height = height;
+      seen.dispatchEvent(new Event("resize"));
+    },
+  };
+}
+/** Whether the browser still does by itself what the finger means. */
+function finger(kind: string, target: unknown, clientY = 0): boolean {
+  const e = Object.assign(new Event(kind, { cancelable: true }), {
+    touches: kind === "touchend" ? [] : [{ clientX: 100, clientY }],
+  });
+  Object.defineProperty(e, "target", { value: target });
+  page.dispatchEvent(e);
+  return !e.defaultPrevented;
+}
+const drag = (target: unknown, by: number): boolean => {
+  finger("touchstart", target, 300);
+  const goes = finger("touchmove", target, 300 + by);
+  finger("touchend", target);
+  return goes;
+};
+
+it("makes the page as high as an iPhone's keyboard leaves free, and no longer", () => {
+  const { shows, style, has, focus, field, leave } = onIPhone();
+  // iOS moves the page to a field that it gives the keyboard itself.
+  expect(finger("mousedown", field)).toBe(false);
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  expect(style.has("height")).toBe(false);
+  shows(416);
+  expect(style.get("height")).toBe("416px");
+  expect(has).toContain("data-pc-keyboard");
+  // The next tap only moves the caret.
+  expect(finger("mousedown", field)).toBe(true);
+  Object.assign(page, { activeElement: null });
+  shows(812);
+  vi.runAllTimers();
+  expect([...style]).toEqual([]);
+  expect([...has]).toEqual([]);
+  finger("mousedown", field);
+  shows(416);
+  leave();
+  expect([...style, ...has]).toEqual([]);
+  Object.assign(page, { activeElement: null });
+});
+
+it("does nothing on an iPhone's side, or for a field in a dialog", () => {
+  const { shows, style, field, leave } = onIPhone();
+  orientation.type = "landscape-primary";
+  expect(finger("mousedown", field)).toBe(true);
+  Object.assign(page, { activeElement: field });
+  shows(110);
+  expect(style.has("height")).toBe(false);
+  orientation.type = "portrait-primary";
+  const inDialog = { ...field, closest: () => field };
+  expect(finger("mousedown", inDialog)).toBe(true);
+  Object.assign(page, { activeElement: inDialog });
+  shows(416);
+  expect(style.has("height")).toBe(false);
+  leave();
+  Object.assign(page, { activeElement: null });
+});
+
+it("holds the page still under an iPhone's keyboard, while the messages scroll", () => {
+  const { shows, seen, scrollTo, heading, list, field, leave } = onIPhone();
+  expect(drag(heading, -60)).toBe(true);
+  finger("mousedown", field);
+  shows(416);
+  expect(drag(heading, -60)).toBe(false);
+  expect(drag(list, -60)).toBe(true);
+  expect(drag(list, 60)).toBe(false);
+  list.scrollTop = 2700;
+  expect(drag(list, -60)).toBe(false);
+  expect(drag(list, 60)).toBe(true);
+  // It was moved all the same.
+  seen.offsetTop = 90;
+  seen.dispatchEvent(new Event("scroll"));
+  expect(scrollTo).toHaveBeenCalledWith(0, 0);
+  expect(seen.offsetTop).toBe(0);
+  leave();
+  Object.assign(page, { activeElement: null });
+});
+
+it("keeps what is around a field as high as it was while the field is measured", () => {
+  const around = { offsetHeight: 168, style: { minHeight: "" } };
+  const heights: string[] = [];
+  const field = {
+    ...{ parentElement: around, style: { height: "168px" } },
+    get scrollHeight(): number {
+      heights.push(around.style.minHeight);
+      return 192;
+    },
+  };
+  fitText(field as never, 240);
+  expect(field.style.height).toBe("192px");
+  expect(heights).toEqual(["168px"]);
+  expect(around.style.minHeight).toBe("");
 });
