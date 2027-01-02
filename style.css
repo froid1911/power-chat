@@ -182,6 +182,25 @@
     }
   }
 
+  /* Connect's own pages on a phone, until Connect does this itself. Its page is
+     100vh high there too, which puts the bar of apps half below the screen's
+     edge. An iPhone also keeps 34 points free for its line at the bottom, more
+     than the line needs: 14 leave the icons just above it. Only iOS has
+     -webkit-touch-callout; on Android the room may be for its buttons. */
+  @media (width < 40rem) {
+    .h-screen {
+      height: 100dvh !important;
+    }
+    @supports (-webkit-touch-callout: none) {
+      [data-connect-sidebar][data-phone="dock"] {
+        padding-bottom: max(
+          0px,
+          calc(env(safe-area-inset-bottom) - 1.25rem)
+        ) !important;
+      }
+    }
+  }
+
   /* Said once, at the top: Chrome hands this colour down. Said of every element,
      it was worked out for each of them whenever the browser went over the
      styles, a quarter of that work. Other browsers don't hand it down yet;
