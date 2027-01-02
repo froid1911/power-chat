@@ -10,6 +10,7 @@ import { ProfilesProvider } from "./profiles.js";
 import { createOutbox, OUTBOX_KEY, type Unsent } from "./outbox.js";
 import { createPages } from "./pages.js";
 import { type Attempt, catchUp, keepTrying } from "./retry.js";
+import { AWAY_MS } from "./stream.js";
 import { CATCH_UP_MS } from "./talks.js";
 import {
   createContext,
@@ -166,8 +167,6 @@ export function missedInTalks(api: ChatApi, userId: string): void {
   });
 }
 
-/** A shorter look elsewhere leaves the live stream as it was. */
-const AWAY_MS = 5_000;
 const ASK_AGAIN_MS = 15_000;
 
 /** Asks until there is an answer, though not while nobody sees the page. */

@@ -9,6 +9,8 @@
  * the phone's radio for a page that can't read it. Messages reach a sleeping
  * page's owner as notifications, which don't come this way.
  */
+import { onPhone } from "./on-phone.js";
+
 const CHECK_MS = 5_000;
 /** The server says something every 12 seconds, if only that it is there. */
 const SILENT_MS = 30_000;
@@ -21,6 +23,12 @@ const DOUBTFUL_MS = 15_000;
  * would look fine until it has been silent for too long.
  */
 const STOOD_STILL_MS = CHECK_MS + 3_000;
+/**
+ * A shorter look elsewhere leaves the stream as it was. After a longer one a
+ * phone opens a new one: it changes networks while it is carried around, and
+ * the old connection then looks fine for up to half a minute.
+ */
+export const AWAY_MS = 5_000;
 /** After one that lasted this long, the next try is made at once. */
 const GOOD_MS = 10_000;
 const FIRST_PAUSE_MS = 1_000;
@@ -46,6 +54,7 @@ export function keepStream(
   let wake: (() => void) | undefined;
   let looked = Date.now();
   let stoodStill = false;
+  let leftAt = 0;
 
   const read = async () => {
     connection = new AbortController();
@@ -135,11 +144,18 @@ export function keepStream(
   };
   const look = () => {
     notice();
-    if (page.document.hidden) return;
+    if (page.document.hidden) {
+      leftAt ||= Date.now();
+      return;
+    }
+    const carried = onPhone() && leftAt > 0 && Date.now() - leftAt > AWAY_MS;
+    leftAt = 0;
     // Seen again without having been told that the sleep is over.
     wakeUp();
     if (resume) resume();
-    else if (stoodStill || Date.now() - heard > DOUBTFUL_MS) connection.abort();
+    else if (stoodStill || carried || Date.now() - heard > DOUBTFUL_MS) {
+      connection.abort();
+    }
   };
   const timer = setInterval(() => {
     notice();

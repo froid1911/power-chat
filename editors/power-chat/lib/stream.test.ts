@@ -331,3 +331,32 @@ it("keeps the connection of a page that was out of sight for a moment and went o
   expect(open).toHaveBeenCalledTimes(1);
   stop();
 });
+
+it.each([
+  { device: "phone", away: 12_000, opened: 2 },
+  { device: "phone", away: 3_000, opened: 1 },
+  { device: "computer", away: 12_000, opened: 1 },
+])(
+  "after $away ms away a $device has opened $opened connection(s)",
+  async ({ device, away, opened }) => {
+    vi.stubGlobal("matchMedia", () => ({ matches: device === "phone" }));
+    const { open } = server();
+    const page = pageOf();
+    const stop = keepStream(
+      open,
+      () => {},
+      () => {},
+      page,
+    );
+    await settle();
+    page.document.hidden = true;
+    page.document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(away);
+    page.document.hidden = false;
+    page.document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(open).toHaveBeenCalledTimes(opened);
+    vi.unstubAllGlobals();
+    stop();
+  },
+);
