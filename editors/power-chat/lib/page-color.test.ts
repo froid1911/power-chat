@@ -76,3 +76,35 @@ it("gives back the color of a theme that was changed meanwhile", () => {
   endChat();
   expect(shown()).toBe("grey");
 });
+
+it("lays Connect's color under an iPhone's clock for a moment as the chat goes", () => {
+  vi.useFakeTimers();
+  const strips: Array<{ style: { backgroundColor: string } }> = [];
+  let isPhone = false;
+  vi.stubGlobal("CSS", { supports: () => isPhone });
+  vi.stubGlobal("requestAnimationFrame", (then: () => void) => then());
+  const made = document as unknown as Record<string, unknown>;
+  made.createElement = () => {
+    const strip = {
+      style: { cssText: "", backgroundColor: "" },
+      remove: () => strips.splice(strips.indexOf(strip), 1),
+    };
+    return strip;
+  };
+  made.body = {
+    append: (strip: (typeof strips)[number]) => strips.push(strip),
+  };
+  try {
+    paintPage("purple")();
+    expect(strips).toEqual([]);
+    isPhone = true;
+    paintPage("purple")();
+    expect(strips.map((strip) => strip.style.backgroundColor)).toEqual([
+      "white",
+    ]);
+    vi.runAllTimers();
+    expect(strips).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

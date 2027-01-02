@@ -13,6 +13,23 @@ const META = 'meta[name="theme-color"]';
 let paints: Array<{ color: string }> = [];
 let page: ReturnType<typeof lendPage> | null = null;
 
+/**
+ * iOS takes the colour behind the clock from what is fixed or sticky at the
+ * upper edge, which the chat's heading is, and keeps it on a page that has
+ * nothing there, as Connect's first page. So that page's colour lies there for a
+ * moment. Only iPhones and iPads know -webkit-touch-callout.
+ */
+function clearEdge(color: string): void {
+  if (!color || !globalThis.CSS?.supports?.("-webkit-touch-callout", "none"))
+    return;
+  const strip = document.createElement("div");
+  strip.style.cssText =
+    "position:fixed;top:0;left:0;right:0;height:12px;pointer-events:none";
+  strip.style.backgroundColor = color;
+  document.body.append(strip);
+  requestAnimationFrame(() => setTimeout(() => strip.remove(), 100));
+}
+
 /** Takes the page from Connect, also when Connect's theme changes. */
 function lendPage() {
   const root = document.documentElement;
@@ -44,6 +61,7 @@ function lendPage() {
       root.style.backgroundColor = before.page;
       if (found) meta.content = before.bar;
       else meta.remove();
+      clearEdge(before.page);
     },
   };
 }
