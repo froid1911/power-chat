@@ -166,6 +166,8 @@ export function missedInTalks(api: ChatApi, userId: string): void {
   });
 }
 
+/** A shorter look elsewhere leaves the live stream as it was. */
+const AWAY_MS = 5_000;
 const ASK_AGAIN_MS = 15_000;
 
 /** Asks until there is an answer, though not while nobody sees the page. */
@@ -839,6 +841,27 @@ export function useChannel(
     }
     if (missed && !stateRef.current.hasNewer) catchUpNow();
   }, [connected, refresh]);
+
+  // Who comes back reads the newest messages: they are asked for at once, and
+  // not only when the live stream is up again. On a phone that had stopped the
+  // page this is the longer wait, and a notification has just told of one.
+  useEffect(() => {
+    let leftAt = 0;
+    const look = () => {
+      if (document.hidden) {
+        leftAt = Date.now();
+        return;
+      }
+      const wasAway = leftAt > 0 && Date.now() - leftAt > AWAY_MS;
+      leftAt = 0;
+      if (!wasAway || loading.current || stateRef.current.hasNewer) return;
+      refresh().catch(() => {
+        // The stream's return asks once more.
+      });
+    };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [refresh]);
 
   const loadOlder = useCallback(async () => {
     const s = stateRef.current;

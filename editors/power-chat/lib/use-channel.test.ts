@@ -93,12 +93,14 @@ async function opened(first: MessagePage) {
 }
 
 let browser: EventTarget;
+let screen: EventTarget & { hidden: boolean };
 beforeEach(() => {
   id = `channel-${++nth}`;
   vi.useFakeTimers();
   browser = new EventTarget();
   vi.stubGlobal("window", browser);
-  vi.stubGlobal("document", { hidden: false });
+  screen = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", screen);
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   listeners.clear();
   connect(true);
@@ -299,10 +301,10 @@ it("shows the history once the server gives it, without being asked", async () =
   expect(chat.channel().state.error).toBe("Not now.");
   hear("MESSAGE_CREATED", said(21));
   messages.mockClear();
-  vi.stubGlobal("document", { hidden: true });
+  screen.hidden = true;
   await vi.advanceTimersByTimeAsync(60_000);
   expect(messages).not.toHaveBeenCalled();
-  vi.stubGlobal("document", { hidden: false });
+  screen.hidden = false;
   await vi.advanceTimersByTimeAsync(10_000);
   expect(messages).toHaveBeenCalledOnce();
   expect(chat.channel().state.error).toBe("Not now.");
@@ -312,5 +314,32 @@ it("shows the history once the server gives it, without being asked", async () =
   expect(chat.channel().state).toMatchObject({ error: null, hasMore: true });
   messages.mockClear();
   await vi.advanceTimersByTimeAsync(60_000);
+  expect(messages).not.toHaveBeenCalled();
+});
+
+/** The page goes out of sight for so long, and comes back. */
+const goAway = async (ms: number) => {
+  screen.hidden = true;
+  screen.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(ms);
+  screen.hidden = false;
+  screen.dispatchEvent(new Event("visibilitychange"));
+  await soon();
+};
+
+it("asks for what was written meanwhile as one comes back, before the live events do", async () => {
+  const chat = await opened(page([said(20)]));
+  messages.mockResolvedValueOnce(page([said(20), said(21)]));
+  await goAway(10_000);
+  expect(chat.ids()).toEqual(["m20", "m21"]);
+  expect(messages).toHaveBeenCalledOnce();
+});
+
+it("asks nothing after a short look elsewhere, nor once the channel is left", async () => {
+  const chat = await opened(page([said(20)]));
+  await goAway(2_000);
+  expect(messages).not.toHaveBeenCalled();
+  chat.leave();
+  await goAway(10_000);
   expect(messages).not.toHaveBeenCalled();
 });
