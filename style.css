@@ -195,10 +195,12 @@
      edge. An iPhone also keeps 34 points free for its line at the bottom, more
      than the line needs: 14 leave the icons just above it. Only iOS has
      -webkit-touch-callout; on Android the room may be for its buttons. */
-  @media (width < 40rem) {
+  @media (width < 40rem), (pointer: coarse) {
     .h-screen {
       height: 100dvh !important;
     }
+  }
+  @media (width < 40rem) {
     @supports (-webkit-touch-callout: none) {
       [data-connect-sidebar][data-phone="dock"] {
         padding-bottom: max(
