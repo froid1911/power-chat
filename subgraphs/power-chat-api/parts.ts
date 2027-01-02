@@ -115,6 +115,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           documentPermissionService: this.documentPermissionService,
           tables: this.tables,
           servers: this.servers,
+          reactorClient: this.reactorClient,
         }),
     );
   }

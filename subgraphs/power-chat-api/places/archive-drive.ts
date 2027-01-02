@@ -27,6 +27,7 @@ export type ArchiveDriveDeps = {
   readonly documentPermissionService: Subgraph["documentPermissionService"];
   readonly tables: Pick<Tables, "personal">;
   readonly servers: Pick<Servers, "documentOrNull">;
+  readonly reactorClient: Subgraph["reactorClient"];
 };
 
 /** Finds the archive drive, or makes it. */
@@ -68,7 +69,7 @@ export class ArchiveDrive {
     return id;
   }
 
-  archiveReads({ read, write }: Storing): ArchiveReads {
+  archiveReads({ read }: Pick<Storing, "read">): ArchiveReads {
     return {
       find: async () => {
         let id: string;
@@ -83,7 +84,8 @@ export class ArchiveDrive {
           : id;
       },
       kept: async () => keptValue(await this.deps.tables.personal(), "archive"),
-      wasThere: (id) => write.isDocumentIdTaken(id),
+      // A query may not touch its request's write client, not even to ask this.
+      wasThere: (id) => this.deps.reactorClient.write.isDocumentIdTaken(id),
     };
   }
 
